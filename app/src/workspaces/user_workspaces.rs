@@ -1083,8 +1083,8 @@ impl UserWorkspaces {
 
     /// Whether *any* of the user's teams has AWS Bedrock credentials enabled, for work that
     /// belongs to no window: loading the local AWS credential chain, deciding whether a
-    /// request may carry those credentials, and the model pickers' host icons (which the TUI
-    /// also renders, and the TUI registers no window to scope by).
+    /// request may carry those credentials, and the model pickers' host icons, which reach it
+    /// through a plain `&AppContext` with no view to exchange for a scope.
     ///
     /// Any-team-enables-wins, the mirror of [`Self::teams_allow_codebase_context`]'s
     /// any-team-disables direction, and guarded the same way: the workspace's own settings are

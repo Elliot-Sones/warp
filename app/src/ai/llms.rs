@@ -148,12 +148,15 @@ fn should_show_host_icon_for_model(
 
 /// Whether to badge a model with the Bedrock host icon.
 ///
-/// Reads the union over the user's teams rather than one window's team: the model pickers
-/// render in both front-ends, and the TUI registers no window with [`UserWorkspaces`], so a
-/// shared per-window signature has nothing to resolve there. The GUI pickers *could* scope --
-/// `ModelSearchItem::new` already takes a `WindowId` -- so they are waiting on that shared
-/// signature, not on their own plumbing. Being an any-team-enables read, this is permissive:
-/// it can badge a model the window's own team does not route through Bedrock.
+/// Reads the union over the user's teams rather than one window's team. Nothing forces that
+/// any more -- both front-ends now register a window and resolve a team -- so this is simply
+/// not migrated yet: the pickers that call it reach this through a plain `&AppContext` with no
+/// view to exchange for a scope, and giving the whole `should_show_*_icon_for_model` family a
+/// scoped signature is one change rather than two.
+///
+/// Being an any-team-enables read, it is permissive: it can badge a model the window's own team
+/// does not route through Bedrock. That is acceptable for an icon and would not be for a
+/// control that gates access.
 pub fn should_show_bedrock_icon_for_model(llm: &LLMInfo, app: &AppContext) -> bool {
     should_show_host_icon_for_model(
         llm,
