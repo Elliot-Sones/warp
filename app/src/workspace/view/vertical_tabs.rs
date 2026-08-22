@@ -7277,15 +7277,21 @@ fn render_compact_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn El
     let theme = appearance.theme();
     let tok_hit = compact_tokrate_hit(&props, app);
     let dim_idle = tok_hit.as_ref().is_some_and(|hit| !hit.live);
-    let main_text_color = if dim_idle {
-        coloru_with_opacity(theme.main_text_color(theme.background()), 40)
-    } else {
-        theme.main_text_color(theme.background())
+    let main_text_color = {
+        let color = theme.main_text_color(theme.background());
+        if dim_idle {
+            color.with_opacity(40)
+        } else {
+            color
+        }
     };
-    let sub_text_color = if dim_idle {
-        coloru_with_opacity(theme.sub_text_color(theme.background()), 40)
-    } else {
-        theme.sub_text_color(theme.background())
+    let sub_text_color = {
+        let color = theme.sub_text_color(theme.background());
+        if dim_idle {
+            color.with_opacity(40)
+        } else {
+            color
+        }
     };
     let font_family = appearance.ui_font_family();
     let has_indicator = props.typed.badge(app).is_some() || has_unread_activity(&props.typed, app);
@@ -7469,7 +7475,7 @@ fn render_compact_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn El
     if let Some(hit) = tok_hit.filter(|hit| hit.live && hit.tok_per_min > 0.0) {
         let rate_color = match theme.accent() {
             WarpThemeFill::Solid(c) => c,
-            _ => main_text_color,
+            _ => ColorU::white(),
         };
         content = content.with_child(
             Text::new_inline(
