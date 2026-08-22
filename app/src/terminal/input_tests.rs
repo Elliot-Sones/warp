@@ -9994,53 +9994,62 @@ mod native_shell_completions_eligibility_tests {
 }
 
 #[cfg(test)]
-mod native_completions_dispatch_tests {
+mod completion_sources_tests {
     use warp_completer::completer::{MatchStrategy, SuggestionResults};
 
-    use super::super::{
-        NativeCompletionsDispatch, ShellCompletion, bundled_specs_are_empty,
-        native_completions_dispatch,
-    };
+    use super::super::{CompletionSources, ShellCompletion, bundled_specs_are_empty};
 
     #[test]
-    fn skips_the_shell_when_native_completions_are_not_in_use() {
-        // Native shell completions off entirely -- the shell is never asked, regardless of the
-        // force pref.
+    fn resolve_no_sources_when_both_off() {
+        // Warp completions off and native shell completions not eligible: nothing to show, so no
+        // menu is opened.
         assert_eq!(
-            native_completions_dispatch(false, false),
-            NativeCompletionsDispatch::Skip
-        );
-        assert_eq!(
-            native_completions_dispatch(false, true),
-            NativeCompletionsDispatch::Skip
+            CompletionSources::resolve(false, false),
+            CompletionSources::None
         );
     }
 
     #[test]
-    fn dispatches_up_front_under_the_force_pref() {
-        // The `ForceNativeShellCompletions` pref makes the shell's answer win unconditionally, so
-        // it's dispatched up front (before/without the bundled spec pass) for latency.
+    fn resolve_warp_only_when_native_is_ineligible() {
+        // Warp completions on but native shell completions not eligible (master behavior): bundled
+        // specs only, the shell is never asked.
         assert_eq!(
-            native_completions_dispatch(true, true),
-            NativeCompletionsDispatch::UpFront
+            CompletionSources::resolve(true, false),
+            CompletionSources::WarpOnly
         );
     }
 
     #[test]
-    fn defers_to_the_shell_only_after_empty_specs_in_the_flag_only_configuration() {
-        // The shipping behavior: the shell is consulted conditionally (after the bundled specs
-        // come back empty), not up front on every keystroke.
+    fn resolve_native_only_when_warp_is_off() {
+        // Warp completions off but native shell completions eligible: the shell answers and the
+        // bundled specs are not consulted ("native or nothing").
         assert_eq!(
-            native_completions_dispatch(true, false),
-            NativeCompletionsDispatch::OnlyIfSpecsEmpty
+            CompletionSources::resolve(false, true),
+            CompletionSources::NativeOnly
         );
+    }
+
+    #[test]
+    fn resolve_warp_then_native_when_both_on() {
+        // Both on: consult the bundled specs first and ask the shell only if they come back empty.
+        assert_eq!(
+            CompletionSources::resolve(true, true),
+            CompletionSources::WarpThenNative
+        );
+    }
+
+    #[test]
+    fn uses_native_only_for_native_backed_sources() {
+        assert!(!CompletionSources::None.uses_native());
+        assert!(!CompletionSources::WarpOnly.uses_native());
+        assert!(CompletionSources::NativeOnly.uses_native());
+        assert!(CompletionSources::WarpThenNative.uses_native());
     }
 
     #[test]
     fn a_bundled_spec_result_means_the_shell_is_not_asked() {
-        // The core of the fix: when a bundled spec produced suggestions, the flag-only path does
-        // not ask the shell at all (contrast with the old behavior, which dispatched the generator
-        // on every keystroke regardless of the specs).
+        // When a bundled spec produced suggestions, the `WarpThenNative` path does not ask the
+        // shell at all.
         let with_a_result = SuggestionResults {
             replacement_span: (0usize, 0usize).into(),
             suggestions: vec![ShellCompletion::new("checkout".to_string()).into()],
@@ -10052,7 +10061,7 @@ mod native_completions_dispatch_tests {
     #[test]
     fn no_bundled_spec_results_means_the_shell_is_asked() {
         // Both an empty suggestion list and no result at all count as empty, so the shell is
-        // asked in the flag-only path.
+        // asked in the `WarpThenNative` path.
         let empty = SuggestionResults {
             replacement_span: (0usize, 0usize).into(),
             suggestions: vec![],
@@ -10060,6 +10069,111 @@ mod native_completions_dispatch_tests {
         };
         assert!(bundled_specs_are_empty(Some(&empty)));
         assert!(bundled_specs_are_empty(None));
+    }
+}
+
+#[cfg(test)]
+mod completion_sources_resolution_tests {
+    use super::super::{CompletionSources, CompletionsTrigger, resolve_completion_sources};
+
+    // With the `NativeShellCompletions` feature flag off, master behavior holds regardless of the
+    // toggles: Warp completions on, the shell never asked. This is the invariant a refactor that
+    // made the toggles co-equal with the flag would silently break.
+    #[test]
+    fn feature_flag_off_is_warp_only_regardless_of_toggles() {
+        for warp_completions_enabled in [true, false] {
+            for native_shell_completions_enabled in [true, false] {
+                assert_eq!(
+                    resolve_completion_sources(
+                        false,
+                        false,
+                        false,
+                        CompletionsTrigger::Keybinding,
+                        warp_completions_enabled,
+                        native_shell_completions_enabled,
+                    ),
+                    CompletionSources::WarpOnly,
+                    "flag off must resolve to WarpOnly (warp={warp_completions_enabled}, native={native_shell_completions_enabled})"
+                );
+            }
+        }
+    }
+
+    // AI input is prose, not a shell command line, so it always uses Warp's own specs regardless of
+    // the flag or the toggles. A refactor dropping the AI-input override would silently break this.
+    #[test]
+    fn ai_input_is_warp_only_regardless_of_flag_and_toggles() {
+        for feature_flag_enabled in [true, false] {
+            for warp_completions_enabled in [true, false] {
+                for native_shell_completions_enabled in [true, false] {
+                    assert_eq!(
+                        resolve_completion_sources(
+                            feature_flag_enabled,
+                            true,
+                            false,
+                            CompletionsTrigger::Keybinding,
+                            warp_completions_enabled,
+                            native_shell_completions_enabled,
+                        ),
+                        CompletionSources::WarpOnly,
+                        "AI input must resolve to WarpOnly (flag={feature_flag_enabled}, warp={warp_completions_enabled}, native={native_shell_completions_enabled})"
+                    );
+                }
+            }
+        }
+    }
+
+    // With the flag on, a non-AI single-line buffer, and an explicit Tab/keybinding trigger, the two
+    // toggles map to the four sources.
+    #[test]
+    fn feature_flag_on_maps_the_four_toggle_states() {
+        let resolve = |warp_completions_enabled, native_shell_completions_enabled| {
+            resolve_completion_sources(
+                true,
+                false,
+                false,
+                CompletionsTrigger::Keybinding,
+                warp_completions_enabled,
+                native_shell_completions_enabled,
+            )
+        };
+        assert_eq!(resolve(true, true), CompletionSources::WarpThenNative);
+        assert_eq!(resolve(true, false), CompletionSources::WarpOnly);
+        assert_eq!(resolve(false, true), CompletionSources::NativeOnly);
+        assert_eq!(resolve(false, false), CompletionSources::None);
+    }
+
+    // Native completions are Tab-only: an as-you-type trigger keeps Warp's bundled-spec behavior
+    // even with both toggles on, so the shell isn't fired on every keystroke.
+    #[test]
+    fn as_you_type_never_selects_native_even_with_both_toggles_on() {
+        assert_eq!(
+            resolve_completion_sources(
+                true,  // feature flag on
+                false, // not AI input
+                false, // single-line
+                CompletionsTrigger::AsYouType,
+                true, // warp completions on
+                true, // native shell completions on
+            ),
+            CompletionSources::WarpOnly
+        );
+    }
+
+    // A multi-line buffer disables native completions even on a Tab trigger with both toggles on.
+    #[test]
+    fn multiline_buffer_never_selects_native() {
+        assert_eq!(
+            resolve_completion_sources(
+                true,  // feature flag on
+                false, // not AI input
+                true,  // multi-line
+                CompletionsTrigger::Keybinding,
+                true, // warp completions on
+                true, // native shell completions on
+            ),
+            CompletionSources::WarpOnly
+        );
     }
 }
 
