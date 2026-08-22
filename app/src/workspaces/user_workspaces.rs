@@ -1951,12 +1951,12 @@ impl UserWorkspaces {
     /// The link-sharing policy that governs `scope`.
     ///
     /// A scope that resolves to a team reads that team's effective policy, so two windows on
-    /// different teams disagree exactly as their admins configured them.
+    /// different teams disagree exactly as their admins configured them. A scope with no team
+    /// falls back to the workspace's own settings, which never lets another team's policy
+    /// stand in for a team the scope does not have.
     ///
-    /// A scope with no team is not on a team, and no team's policy may stand in for that.
-    /// [`Self::current_workspace`]'s settings are only genuine workspace-level data while the
-    /// workspace has no teams; once it has any, the server resolved them for one arbitrarily
-    /// chosen team, so a teamless scope gets [`LinkSharingSettings::UNRESTRICTED`] instead.
+    /// With no workspace either there is nothing to govern the read, and both channels are
+    /// permitted -- the behaviour this getter had before it took a scope.
     fn link_sharing_settings(&self, scope: &impl TeamScope) -> LinkSharingSettings {
         if let Some(team) = self.team_from_scope(scope) {
             let link_sharing = &team.settings.link_sharing;
@@ -1968,17 +1968,12 @@ impl UserWorkspaces {
             };
         }
 
-        // No window reaches this today: one is only registered teamless while the user has no
-        // teams, and `reconcile_window_team_assignments` moves it onto a team the moment any
-        // appear. It stops being dead the first time a caller reads a
-        // [`TeamContextForOperation`] captured before its window had a team.
-        if self.has_teams() {
-            return LinkSharingSettings::UNRESTRICTED;
-        }
-
         self.current_workspace()
             .map(|workspace| workspace.settings.link_sharing_settings.clone())
-            .unwrap_or(LinkSharingSettings::UNRESTRICTED)
+            .unwrap_or(LinkSharingSettings {
+                anyone_with_link_sharing_enabled: true,
+                direct_link_sharing_enabled: true,
+            })
     }
 
     /// Whether `scope` may share an object with anyone who holds its link.

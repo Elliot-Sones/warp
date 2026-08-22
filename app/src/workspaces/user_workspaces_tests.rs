@@ -1353,10 +1353,16 @@ fn test_link_sharing_resolves_each_windows_own_team() {
 }
 
 #[test]
-fn test_link_sharing_for_a_teamless_window_ignores_the_users_other_teams() {
-    let (_, restricted_team) = a_sharing_team_and_a_restricted_team();
-    let mut workspace = workspace_for_test(&restricted_team);
-    workspace.settings.link_sharing_settings = LinkSharingSettings::default();
+fn test_link_sharing_for_a_teamless_window_reads_the_workspace_not_another_team() {
+    let mut team = team_for_test();
+    // Deliberately the mirror image of the workspace's policy, so reading the wrong one of the
+    // two is visible in both channels rather than only one.
+    team.settings.link_sharing = team_link_sharing(false, true);
+    let mut workspace = workspace_for_test(&team);
+    workspace.settings.link_sharing_settings = LinkSharingSettings {
+        anyone_with_link_sharing_enabled: true,
+        direct_link_sharing_enabled: false,
+    };
 
     App::test((), |mut app| async move {
         initialize_window_team_test_app(&mut app, vec![workspace]);
@@ -1376,10 +1382,12 @@ fn test_link_sharing_for_a_teamless_window_ignores_the_users_other_teams() {
 
             assert!(
                 user_workspaces.is_anyone_with_link_sharing_enabled(&scope),
-                "a window with no team is not on a team, so neither the restricting team's \
-                 policy nor the workspace's teams[0] settings may govern it"
+                "a window with no team should read the workspace's own policy"
             );
-            assert!(user_workspaces.is_direct_link_sharing_enabled(&scope));
+            assert!(
+                !user_workspaces.is_direct_link_sharing_enabled(&scope),
+                "and must not pick up the policy of a team it is not on"
+            );
         });
     })
 }
