@@ -150,13 +150,16 @@ fn should_show_host_icon_for_model(
 ///
 /// Reads the union over the user's teams rather than one window's team. Nothing forces that
 /// any more -- both front-ends now register a window and resolve a team -- so this is simply
-/// not migrated yet: the pickers that call it reach this through a plain `&AppContext` with no
-/// view to exchange for a scope, and giving the whole `should_show_*_icon_for_model` family a
-/// scoped signature is one change rather than two.
+/// not migrated yet: the pickers that call it reach this through a plain `&AppContext`, and
+/// giving the whole `should_show_*_icon_for_model` family a scoped signature is one change
+/// rather than two. `ModelSearchItem::new` does carry a `WindowId`, but that is no longer
+/// enough on its own: a scope is exchanged for a view or a `ViewContext`, never an id.
 ///
 /// Being an any-team-enables read, it is permissive: it can badge a model the window's own team
 /// does not route through Bedrock. That is acceptable for an icon and would not be for a
-/// control that gates access.
+/// control that gates access. It is also why the *unregistered* window of an offline or
+/// never-logged-in session -- registration lands with the first workspaces-metadata response,
+/// and is distinct from being teamless -- costs nothing here.
 pub fn should_show_bedrock_icon_for_model(llm: &LLMInfo, app: &AppContext) -> bool {
     should_show_host_icon_for_model(
         llm,
