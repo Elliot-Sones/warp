@@ -549,3 +549,39 @@ pub fn test_native_shell_completions_reach_a_spec_command_native_only() -> Build
                 ),
         )
 }
+
+/// PowerShell member-access completion: typing `(Get-Date).` and pressing Tab surfaces the real
+/// .NET members of the returned value (e.g. `Year`) computed by the shell's own engine. This is
+/// PowerShell-specific syntax, so the test is gated to pwsh. It exercises the zero-length
+/// replacement span the shell reports at a member-access position, and defends the newly-correct
+/// behavior where a punctuation-heavy query returns real members rather than fuzzy-matched junk.
+pub fn test_native_shell_completions_powershell_member_access() -> Builder {
+    enable_native_shell_completions_feature();
+    new_builder()
+        .set_should_run_test(|| {
+            let (starter, _version) = current_shell_starter_and_version();
+            matches!(starter.shell_type(), ShellType::PowerShell)
+        })
+        .with_user_defaults(native_only_completion_defaults())
+        .with_step(wait_until_bootstrapped_single_pane_for_tab(0))
+        .with_step(clear_blocklist_to_remove_bootstrapped_blocks())
+        .with_step(
+            new_step_with_default_assertions("Type '(Get-Date).' and press tab")
+                .with_typed_characters(&["(Get-Date)."])
+                .with_keystrokes(&["tab"])
+                .set_timeout(Duration::from_secs(30))
+                .add_named_assertion(
+                    "the menu shows a real DateTime member computed by the shell",
+                    |app, window_id| {
+                        let suggestions = single_input_suggestions_view_for_tab(app, window_id, 0);
+                        suggestions.read(app, |view, _ctx| {
+                            async_assert!(
+                                view.items().iter().any(|item| item.text() == "Year"),
+                                "expected a real DateTime member like 'Year' from the shell, got {:?}",
+                                view.items().iter().map(|item| item.text()).collect::<Vec<_>>()
+                            )
+                        })
+                    },
+                ),
+        )
+}
