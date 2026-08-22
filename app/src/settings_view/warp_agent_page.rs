@@ -5543,7 +5543,7 @@ impl AwsBedrockWidget {
         let user_workspaces = UserWorkspaces::as_ref(ctx);
         AISettings::as_ref(ctx).is_any_ai_enabled(ctx)
             && user_workspaces.is_aws_bedrock_credentials_enabled(
-                &user_workspaces.team_context_for_window(ctx.window_id()),
+                &user_workspaces.team_context_for_view(ctx),
                 ctx,
             )
     }
@@ -6029,7 +6029,7 @@ impl GeminiEnterpriseWidget {
     fn is_refresh_enabled_during_construction(ctx: &ViewContext<WarpAgentPageView>) -> bool {
         let user_workspaces = UserWorkspaces::as_ref(ctx);
         let are_credentials_enabled = user_workspaces.is_gemini_enterprise_credentials_enabled(
-            &user_workspaces.team_context_for_window(ctx.window_id()),
+            &user_workspaces.team_context_for_view(ctx),
             ctx,
         );
         Self::is_refresh_enabled_for_credentials(are_credentials_enabled, ctx)

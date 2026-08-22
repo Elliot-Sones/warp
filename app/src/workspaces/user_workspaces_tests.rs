@@ -1362,7 +1362,7 @@ impl ConstructionTimeScopeProbe {
         let user_workspaces = UserWorkspaces::as_ref(ctx);
         Self {
             bedrock_enabled_from_view_context: user_workspaces.is_aws_bedrock_credentials_enabled(
-                &user_workspaces.team_context_for_window(ctx.window_id()),
+                &user_workspaces.team_context_for_view(ctx),
                 ctx,
             ),
             team_uid_from_own_handle: user_workspaces
