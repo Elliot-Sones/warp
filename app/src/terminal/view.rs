@@ -11302,9 +11302,13 @@ impl TerminalView {
             return false;
         };
 
-        let scope = UserWorkspaces::team_context_resolver(self.view_handle.clone())(app);
-        let remote_session_regex_list =
-            UserWorkspaces::as_ref(app).remote_session_regexes_for_scope(&scope);
+        let user_workspaces = UserWorkspaces::as_ref(app);
+        let Some(scope) = user_workspaces.team_context(&self.view_handle, app) else {
+            // No resolvable window means no org patterns to apply, so only the warpified
+            // detection above can classify this block.
+            return false;
+        };
+        let remote_session_regex_list = user_workspaces.remote_session_regexes_for_scope(&scope);
 
         // Almost nobody has org patterns at all, so there is nothing further to check.
         if remote_session_regex_list.is_empty() {

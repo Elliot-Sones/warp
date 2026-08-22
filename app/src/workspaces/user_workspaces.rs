@@ -485,7 +485,6 @@ impl UserWorkspaces {
     }
 
     /// Resolves `view`'s window team for one read. See [`TeamContext`].
-    #[allow(dead_code)]
     pub(crate) fn team_context<'a, T: Entity>(
         &'a self,
         view: &WeakViewHandle<T>,
@@ -1957,12 +1956,18 @@ impl UserWorkspaces {
     /// That is narrower than [`TeamScope`]'s general "act as if not on a team", which suits a
     /// preference rather than a restriction. REV-2205 requires each migrated getter to decide
     /// what an unknown team means for its own permission; this one fails closed.
+    ///
+    /// The [`Self::is_teamless`] guard below is what makes that possible and is **not** a
+    /// redundant teamless default: it is the only thing separating the two ways a scope can
+    /// carry no team. Dropping it collapses both onto the workspace value, which turns the
+    /// unknown case fail-open, and no test would fail. Change it deliberately or not at all.
     pub(crate) fn is_ai_allowed_in_remote_sessions_for_scope(
         &self,
         scope: &impl TeamScope,
     ) -> bool {
         match self.team_settings_for_scope(scope) {
             Some(settings) => settings.ai_permissions.allow_ai_in_remote_sessions.value,
+            // No team and no teams to have: the workspace value really is team-neutral here.
             None if self.is_teamless() => self
                 .current_workspace()
                 .map(|workspace| {
@@ -1972,6 +1977,7 @@ impl UserWorkspaces {
                         .allow_ai_in_remote_sessions
                 })
                 .unwrap_or(true),
+            // No team while the user has teams: unknown, not absent. Fail closed.
             None => false,
         }
     }

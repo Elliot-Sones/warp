@@ -4040,12 +4040,18 @@ fn test_clear_session_flag_state() {
 fn focused_terminal_publishes_remote_blocks_while_remote_session_ai_is_still_permitted() {
     App::test((), |mut app| async move {
         initialize_app_for_terminal_view(&mut app);
-        let terminal = add_window_with_terminal(&mut app, None);
+        let (window_id, terminal) = add_window_with_id_and_terminal(&mut app, None);
+        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
+            user_workspaces.register_window(window_id, None, ctx);
+        });
 
         app.read(|ctx| {
-            let scope = UserWorkspaces::team_context_resolver(terminal.downgrade())(ctx);
+            let user_workspaces = UserWorkspaces::as_ref(ctx);
+            let scope = user_workspaces
+                .team_context(&terminal.downgrade(), ctx)
+                .expect("the terminal's window is registered");
             assert!(
-                UserWorkspaces::as_ref(ctx).is_ai_allowed_in_remote_sessions_for_scope(&scope),
+                user_workspaces.is_ai_allowed_in_remote_sessions_for_scope(&scope),
                 "this test only means anything under the permissive policy that used to \
                  suppress publishing"
             );
@@ -4189,9 +4195,12 @@ fn org_command_patterns_classify_a_block_remote_even_when_remote_session_ai_is_p
         });
 
         terminal.read(&app, |view, ctx| {
-            let scope = UserWorkspaces::team_context_resolver(terminal.downgrade())(ctx);
+            let user_workspaces = UserWorkspaces::as_ref(ctx);
+            let scope = user_workspaces
+                .team_context(&terminal.downgrade(), ctx)
+                .expect("the terminal's window resolves");
             assert!(
-                UserWorkspaces::as_ref(ctx).is_ai_allowed_in_remote_sessions_for_scope(&scope),
+                user_workspaces.is_ai_allowed_in_remote_sessions_for_scope(&scope),
                 "this terminal's team permits AI in remote sessions and only configures patterns"
             );
             assert!(

@@ -2183,17 +2183,23 @@ impl AISettings {
     /// focused terminal actually holds remote content.
     pub fn is_ai_disabled_due_to_remote_session_org_policy(&self, app: &AppContext) -> bool {
         let focused_terminal = FocusedTerminalInfo::as_ref(app);
+        let Some(terminal) = focused_terminal.terminal() else {
+            return false;
+        };
         if !focused_terminal.contains_any_remote_blocks()
             && !focused_terminal.contains_any_restored_remote_blocks()
         {
             return false;
         }
-        let Some(terminal) = focused_terminal.terminal().cloned() else {
-            return false;
+
+        let user_workspaces = UserWorkspaces::as_ref(app);
+        let Some(scope) = user_workspaces.team_context(terminal, app) else {
+            // The terminal holds remote content but its window cannot be resolved, so which
+            // team's policy applies is unknown. Withhold AI rather than assume permission.
+            return true;
         };
 
-        let scope = UserWorkspaces::team_context_resolver(terminal)(app);
-        !UserWorkspaces::as_ref(app).is_ai_allowed_in_remote_sessions_for_scope(&scope)
+        !user_workspaces.is_ai_allowed_in_remote_sessions_for_scope(&scope)
     }
 
     pub fn is_any_ai_enabled(&self, app: &AppContext) -> bool {

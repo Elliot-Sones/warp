@@ -1183,24 +1183,34 @@ fn set_workspace_remote_session_policy(
         .collect();
 }
 
+/// The patterns for `view`'s team, or none when its window cannot be resolved — which is what
+/// the production caller does too.
 fn remote_session_patterns_for_surface(
     view: &ViewHandle<TeamContextTestView>,
     app: &AppContext,
 ) -> HashSet<String> {
-    let scope = UserWorkspaces::team_context_resolver(view.downgrade())(app);
-    UserWorkspaces::as_ref(app)
+    let user_workspaces = UserWorkspaces::as_ref(app);
+    let Some(scope) = user_workspaces.team_context(&view.downgrade(), app) else {
+        return HashSet::new();
+    };
+    user_workspaces
         .remote_session_regexes_for_scope(&scope)
         .iter()
         .map(|regex| regex.as_str().to_string())
         .collect()
 }
 
+/// Whether `view`'s team permits AI in remote sessions, failing closed when its window cannot
+/// be resolved — again matching the production caller.
 fn remote_session_ai_allowed_for_surface(
     view: &ViewHandle<TeamContextTestView>,
     app: &AppContext,
 ) -> bool {
-    let scope = UserWorkspaces::team_context_resolver(view.downgrade())(app);
-    UserWorkspaces::as_ref(app).is_ai_allowed_in_remote_sessions_for_scope(&scope)
+    let user_workspaces = UserWorkspaces::as_ref(app);
+    let Some(scope) = user_workspaces.team_context(&view.downgrade(), app) else {
+        return false;
+    };
+    user_workspaces.is_ai_allowed_in_remote_sessions_for_scope(&scope)
 }
 
 /// Each surface is judged by the rules of the team whose window it is in, so two terminals on
