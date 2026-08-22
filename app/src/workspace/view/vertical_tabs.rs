@@ -1,4 +1,5 @@
 pub mod telemetry;
+mod tokrate_overlay;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -7256,12 +7257,36 @@ pub(super) fn render_detail_sidecar(
     })
 }
 
+fn compact_tokrate_hit(props: &PaneProps<'_>, app: &AppContext) -> Option<tokrate_overlay::TokrateHit> {
+    let TypedPane::Terminal(terminal_pane) = &props.typed else {
+        return None;
+    };
+    let terminal_view = terminal_pane.terminal_view(app).as_ref(app);
+    let cwd = resolved_terminal_working_directory(terminal_view, app)?;
+    let session = CLIAgentSessionsModel::as_ref(app).session(terminal_view.id());
+    let hint = session.and_then(|s| tokrate_overlay::hint_from_cli_agent(&s.agent));
+    let cmd = session
+        .and_then(|s| s.custom_command_prefix.clone())
+        .or_else(|| terminal_view.last_completed_command_text());
+    tokrate_overlay::lookup(&cwd, hint, cmd.as_deref())
+}
+
 fn render_compact_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn Element> {
     let effective_subtitle = props.subtitle.clone();
     let appearance = Appearance::as_ref(app);
     let theme = appearance.theme();
-    let main_text_color = theme.main_text_color(theme.background());
-    let sub_text_color = theme.sub_text_color(theme.background());
+    let tok_hit = compact_tokrate_hit(&props, app);
+    let dim_idle = tok_hit.as_ref().is_some_and(|hit| !hit.live);
+    let main_text_color = if dim_idle {
+        coloru_with_opacity(theme.main_text_color(theme.background()), 40)
+    } else {
+        theme.main_text_color(theme.background())
+    };
+    let sub_text_color = if dim_idle {
+        coloru_with_opacity(theme.sub_text_color(theme.background()), 40)
+    } else {
+        theme.sub_text_color(theme.background())
+    };
     let font_family = appearance.ui_font_family();
     let has_indicator = props.typed.badge(app).is_some() || has_unread_activity(&props.typed, app);
 
@@ -7435,13 +7460,28 @@ fn render_compact_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn El
         text_col.add_child(subtitle);
     }
 
-    let content = Flex::row()
+    let mut content = Flex::row()
         .with_main_axis_size(MainAxisSize::Max)
         .with_cross_axis_alignment(icon_alignment)
         .with_spacing(ICON_WITH_STATUS_GAP)
         .with_child(icon)
-        .with_child(Shrinkable::new(1., text_col.finish()).finish())
-        .finish();
+        .with_child(Shrinkable::new(1., text_col.finish()).finish());
+    if let Some(hit) = tok_hit.filter(|hit| hit.live && hit.tok_per_min > 0.0) {
+        let rate_color = match theme.accent() {
+            WarpThemeFill::Solid(c) => c,
+            _ => main_text_color,
+        };
+        content = content.with_child(
+            Text::new_inline(
+                tokrate_overlay::format_tok_per_min(hit.tok_per_min),
+                font_family,
+                12.,
+            )
+            .with_color(rate_color)
+            .finish(),
+        );
+    }
+    let content = content.finish();
 
     render_pane_row_element(props, Padding::uniform(8.), true, content, theme)
 }
