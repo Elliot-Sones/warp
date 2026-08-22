@@ -407,30 +407,34 @@ pub fn get_input_box_top_border_width() -> f32 {
     }
 }
 
-/// The cloud-mode host `ctx`'s window should default to: the `WARP_CLOUD_MODE_DEFAULT_HOST`
-/// developer override when set, otherwise the default host configured for that window's team.
+/// The cloud-mode host `host_selector`'s window should default to: the
+/// `WARP_CLOUD_MODE_DEFAULT_HOST` developer override when set, otherwise the default host
+/// configured for that window's team.
 ///
 /// Re-run on every team change rather than captured once, so a window that moves to a team
 /// with a different self-hosted default picks that up instead of keeping the host it opened
-/// with. The scope it mints is consumed here and never stored, so nothing can go stale
-/// between the read and its use.
+/// with. [`TeamContext`] is the scope that says so: it borrows and expires with the read,
+/// where an owned scope would claim this host was pinned to the team it was chosen under.
 ///
-/// Resolves through the `ViewContext`'s window rather than a [`WeakViewHandle`], which is the
-/// one shape available at both call sites: the first read happens while `Input` is still being
-/// constructed, and a view is not in `view_to_window` until construction finishes, so a handle
-/// would resolve no window and silently drop the team's host. Cross-window tab drag still does
-/// not re-resolve, because no signal for it exists yet (tracked on REV-2205).
-fn effective_default_host(ctx: &ViewContext<Input>) -> Option<String> {
+/// Resolved from the host selector's own handle rather than the `Input`'s, because the first
+/// read runs while `Input` is still being constructed and a view is absent from
+/// `view_to_window` until its own construction finishes. The selector is a completed child by
+/// then, so its handle resolves — and reading through the live mapping means the host follows
+/// the selector if it is ever moved between windows.
+fn effective_default_host(
+    host_selector: &WeakViewHandle<HostSelector>,
+    app: &AppContext,
+) -> Option<String> {
     if let Some(slug) = std::env::var("WARP_CLOUD_MODE_DEFAULT_HOST")
         .ok()
         .filter(|slug| !slug.is_empty())
     {
         return Some(slug);
     }
-    let workspaces = UserWorkspaces::as_ref(ctx);
-    let scope = workspaces.team_context_for_operation(ctx);
+    let workspaces = UserWorkspaces::as_ref(app);
     workspaces
-        .default_host_slug_for_scope(&scope)
+        .team_context(host_selector, app)
+        .and_then(|scope| workspaces.default_host_slug_for_scope(&scope))
         .map(String::from)
 }
 
@@ -2362,7 +2366,8 @@ impl Input {
     ) -> ViewHandle<HostSelector> {
         let view = ctx
             .add_typed_action_view(|ctx| HostSelector::new(menu_positioning_provider.clone(), ctx));
-        let effective_host = effective_default_host(ctx);
+        let weak_view = view.downgrade();
+        let effective_host = effective_default_host(&weak_view, ctx);
         if let Some(slug) = &effective_host {
             view.update(ctx, |selector, ctx| {
                 selector.set_default_host(slug.clone(), ctx);
@@ -2415,7 +2420,7 @@ impl Input {
             // `None` has to be applied, not skipped: it means the window's team configures no
             // self-hosted default, and leaving the previous value in place would keep the
             // selector and the run config pointed at another team's worker.
-            let effective_host = effective_default_host(ctx);
+            let effective_host = effective_default_host(&weak_view, ctx);
             match effective_host.clone() {
                 Some(slug) => view_for_ws.update(ctx, |selector, ctx| {
                     selector.set_default_host(slug, ctx);

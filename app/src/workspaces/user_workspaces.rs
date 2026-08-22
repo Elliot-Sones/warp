@@ -2016,7 +2016,7 @@ impl UserWorkspaces {
     ///
     /// Falls back to workspace settings only when the user is on no team, mirroring
     /// [`Self::teams_allow_codebase_context`]'s empty-iterator guard.
-    pub fn any_team_has_default_host_slug(&self) -> bool {
+    pub(crate) fn any_team_has_default_host_slug(&self) -> bool {
         let mut team_slugs = self
             .workspaces
             .iter()
