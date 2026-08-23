@@ -337,7 +337,7 @@ impl AutoCloudHandoffController {
 
         let can_handoff_to_cloud = AISettings::as_ref(ctx).is_cloud_handoff_enabled(ctx);
         let scope = ResolvedTeamScope::from_scope(
-            &UserWorkspaces::as_ref(ctx).team_context_or_teamless(&terminal_view.downgrade(), ctx),
+            &UserWorkspaces::as_ref(ctx).team_context_for_window(window_id),
         );
         let active_model_not_cloud_runnable = !LLMPreferences::as_ref(ctx)
             .is_active_base_model_cloud_runnable(&scope, terminal_view_id, ctx);

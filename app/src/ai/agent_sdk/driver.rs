@@ -3758,7 +3758,7 @@ impl AgentDriver {
         let terminal_view = self.terminal_driver.as_ref(ctx).terminal_view();
         let terminal_view_id = terminal_view.id();
         let scope = ResolvedTeamScope::from_scope(
-            &UserWorkspaces::as_ref(ctx).team_context_or_teamless(&terminal_view.downgrade(), ctx),
+            &UserWorkspaces::as_ref(ctx).team_context_for_window(terminal_view.window_id(ctx)),
         );
         log::info!("Selecting base agent model {model_id} (from agent driver)");
 

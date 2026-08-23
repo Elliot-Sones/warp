@@ -16,7 +16,7 @@ use crate::ai::agent::conversation::ServerAIConversationMetadata;
 use crate::ai::agent_sdk::driver::{AgentDriverError, WARP_DRIVE_SYNC_TIMEOUT};
 use crate::ai::ambient_agents::AmbientAgentTaskId;
 use crate::ai::cloud_environments::CloudAmbientAgentEnvironment;
-use crate::ai::llms::{DefaultTeamScope, LLMId, LLMPreferences};
+use crate::ai::llms::{LLMId, LLMPreferences};
 use crate::auth::auth_state::AuthStateProvider;
 use crate::cloud_object::{CloudObject, CloudObjectLookup as _, Owner};
 use crate::server::cloud_objects::update_manager::UpdateManager;
@@ -33,18 +33,19 @@ pub fn validate_agent_mode_base_model_id(
     model_id: &str,
     ctx: &AppContext,
 ) -> anyhow::Result<LLMId> {
-    // CLI command with no window; reads the account's default team.
-    let scope = DefaultTeamScope::resolve(ctx);
+    // CLI command with no window; reads the account's default team as a raw uid, never as a
+    // `TeamScope` -- there is no window here for one to have come from.
+    let team_uid = UserWorkspaces::as_ref(ctx).inherited_or_default_team_uid(None);
     let llm_prefs = LLMPreferences::as_ref(ctx);
     let valid_ids = llm_prefs
-        .get_base_llm_choices_for_agent_mode(&scope, ctx)
+        .get_base_llm_choices_for_agent_mode_for_team_uid(team_uid, ctx)
         .map(|info| info.id.clone())
         .collect::<Vec<_>>();
 
     classify_agent_mode_base_model_id(
         model_id,
         &valid_ids,
-        llm_prefs.agent_mode_models_unavailable(&scope),
+        llm_prefs.agent_mode_models_unavailable_for_team_uid(team_uid),
     )
 }
 

@@ -1181,9 +1181,21 @@ impl LLMPreferences {
         scope: &S,
         app: &AppContext,
     ) -> impl Iterator<Item = &LLMInfo> + use<'_, S> {
+        self.get_base_llm_choices_for_agent_mode_for_team_uid(scope.team_uid(), app)
+    }
+
+    /// [`Self::get_base_llm_choices_for_agent_mode`] for a caller with no window at all to mint
+    /// a [`TeamScope`] from -- a CLI command -- that has already resolved a raw team uid via
+    /// [`UserWorkspaces::inherited_or_default_team_uid`]. Never construct a `TeamScope` from
+    /// that uid to call the getter above instead; go through this accessor directly.
+    pub fn get_base_llm_choices_for_agent_mode_for_team_uid(
+        &self,
+        team_uid: Option<ServerId>,
+        app: &AppContext,
+    ) -> impl Iterator<Item = &LLMInfo> + use<'_> {
         // Don't show admin-disabled models in the dropdown
         let routers_enabled = FeatureFlag::CustomModelRouters.is_enabled();
-        self.models_by_feature_for_scope(scope)
+        self.models_by_feature_for_team_uid(team_uid)
             .agent_mode
             .choices
             .iter()
@@ -1722,8 +1734,14 @@ impl LLMPreferences {
     /// Returns `true` when the most recent authed agent-mode model-list fetch for `scope`'s
     /// team failed, so that scope's server-provided model list is currently unavailable.
     pub fn agent_mode_models_unavailable(&self, scope: &(impl TeamScope + ?Sized)) -> bool {
-        self.team_state(scope.team_uid())
-            .agent_mode_models_unavailable
+        self.agent_mode_models_unavailable_for_team_uid(scope.team_uid())
+    }
+
+    /// [`Self::agent_mode_models_unavailable`] for a caller with a raw team uid rather than a
+    /// [`TeamScope`]. See [`Self::get_base_llm_choices_for_agent_mode_for_team_uid`] for why
+    /// this exists.
+    pub fn agent_mode_models_unavailable_for_team_uid(&self, team_uid: Option<ServerId>) -> bool {
+        self.team_state(team_uid).agent_mode_models_unavailable
     }
 
     /// Sets whether the authed agent-mode model list is currently unavailable for `team_uid`'s

@@ -8,7 +8,8 @@ use warpui::platform::TerminationMode;
 use warpui::{AppContext, ModelContext, SingletonEntity};
 
 use crate::ai::agent_sdk::output::{self, TableFormat};
-use crate::ai::llms::{DefaultTeamScope, LLMPreferences};
+use crate::ai::llms::LLMPreferences;
+use crate::workspaces::user_workspaces::UserWorkspaces;
 
 /// Handle model-related CLI commands.
 pub fn run(
@@ -45,9 +46,11 @@ impl ModelCommandRunner {
             }
 
             let llm_prefs = LLMPreferences::as_ref(ctx);
-            let scope = DefaultTeamScope::resolve(ctx);
+            // CLI command with no window; reads the account's default team as a raw uid,
+            // never as a `TeamScope` -- there is no window here for one to have come from.
+            let team_uid = UserWorkspaces::as_ref(ctx).inherited_or_default_team_uid(None);
             let mut ids = BTreeSet::new();
-            for info in llm_prefs.get_base_llm_choices_for_agent_mode(&scope, ctx) {
+            for info in llm_prefs.get_base_llm_choices_for_agent_mode_for_team_uid(team_uid, ctx) {
                 ids.insert(info.id.to_string());
             }
 

@@ -312,8 +312,11 @@ fn wire_up_terminal_view_session_sharing(
         }
 
         if let Some(network) = session_sharer_for_models.borrow().as_ref() {
+            let Some(window_id) = weak_view_for_models.window_id(ctx) else {
+                return;
+            };
             let scope = ResolvedTeamScope::from_scope(
-                &UserWorkspaces::as_ref(ctx).team_context_or_teamless(&weak_view_for_models, ctx),
+                &UserWorkspaces::as_ref(ctx).team_context_for_window(window_id),
             );
             let llm_prefs = LLMPreferences::as_ref(ctx);
             let selected_model_id: String = llm_prefs

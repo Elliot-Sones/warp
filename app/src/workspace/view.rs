@@ -15844,7 +15844,7 @@ impl Workspace {
         );
         let handoff_terminal_view_id = model_handle.as_ref(ctx).terminal_view_id();
         let scope = ResolvedTeamScope::from_scope(
-            &UserWorkspaces::as_ref(ctx).team_context_or_teamless(&source_view.downgrade(), ctx),
+            &UserWorkspaces::as_ref(ctx).team_context_for_window(source_view.window_id(ctx)),
         );
         LLMPreferences::handle(ctx).update(ctx, |preferences, ctx| {
             preferences.update_preferred_agent_mode_llm(
@@ -19243,7 +19243,7 @@ impl Workspace {
 
                 let scope = ResolvedTeamScope::from_scope(
                     &UserWorkspaces::as_ref(ctx)
-                        .team_context_or_teamless(&terminal_view.downgrade(), ctx),
+                        .team_context_for_window(terminal_view.window_id(ctx)),
                 );
                 let Some(codex_model_id) = LLMPreferences::as_ref(ctx)
                     .get_preferred_codex_model(&scope)

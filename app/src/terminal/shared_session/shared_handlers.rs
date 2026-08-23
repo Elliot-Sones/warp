@@ -29,9 +29,12 @@ pub(crate) fn apply_selected_agent_model_update(
 ) {
     let model_id = LLMId::from(selected_model.model_id().to_owned());
 
+    let Some(view) = weak_view_handle.upgrade(ctx) else {
+        return;
+    };
     let scope = ResolvedTeamScope::from_scope(
         &crate::workspaces::user_workspaces::UserWorkspaces::as_ref(ctx)
-            .team_context_or_teamless(weak_view_handle, ctx),
+            .team_context_for_window(view.window_id(ctx)),
     );
 
     // Check if this is already our current model - if so, skip the update to avoid loops
