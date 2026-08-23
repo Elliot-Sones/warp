@@ -2,7 +2,7 @@ use url::Url;
 use warpui::{App, EntityId};
 
 use super::*;
-use crate::ai::llms::{AvailableLLMs, LLMId, LLMInfo, LLMPreferences, ModelsByFeature};
+use crate::ai::llms::{AvailableLLMs, DefaultTeamScope, LLMId, LLMInfo, LLMPreferences, ModelsByFeature};
 use crate::server::server_api::ClientError;
 use crate::test_util::terminal::initialize_app_for_terminal_view;
 fn attachment() -> AttachmentInput {
@@ -121,7 +121,9 @@ fn spawn_config_honors_pane_model_override() {
             };
             LLMPreferences::handle(ctx).update(ctx, |prefs, ctx| {
                 prefs.update_feature_model_choices(Ok(models), ctx);
+                let scope = DefaultTeamScope::resolve(ctx);
                 prefs.update_preferred_agent_mode_llm(
+                    &scope,
                     &LLMId::from("auto-genius"),
                     terminal_view_id,
                     ctx,

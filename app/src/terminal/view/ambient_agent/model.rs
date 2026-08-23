@@ -31,7 +31,7 @@ use crate::ai::execution_profiles::{
     CloudAgentComputerUseState, resolve_cloud_agent_computer_use_state,
 };
 use crate::ai::harness_availability::HarnessAvailabilityModel;
-use crate::ai::llms::{LLMId, LLMPreferences};
+use crate::ai::llms::{DefaultTeamScope, LLMId, LLMPreferences};
 use crate::ai::orchestration::{
     CloudAgentStartupBlocker, CloudAgentStartupFailure, CloudAgentStartupIssue,
     classify_cloud_agent_startup_error, should_disable_snapshot,
@@ -849,8 +849,10 @@ impl AmbientAgentViewModel {
         self.set_environment_id_from_viewed_task(environment_id, ctx);
 
         if let Some(model_id) = snapshot.and_then(|s| s.model_id.as_deref()) {
+            let scope = DefaultTeamScope::resolve(ctx);
             LLMPreferences::handle(ctx).update(ctx, |prefs, ctx| {
                 prefs.update_preferred_agent_mode_llm(
+                    &scope,
                     &LLMId::from(model_id),
                     self.terminal_view_id,
                     ctx,
@@ -1015,9 +1017,10 @@ impl AmbientAgentViewModel {
         };
 
         let oz_model = (selected_harness == Harness::Oz).then(|| {
+            let scope = DefaultTeamScope::resolve(ctx);
             let prefs = LLMPreferences::as_ref(ctx);
             let active_id = &prefs
-                .get_active_base_model(ctx, Some(self.terminal_view_id))
+                .get_active_base_model(&scope, ctx, Some(self.terminal_view_id))
                 .id;
             prefs.cloud_runnable_oz_model_id_or_fallback(active_id)
         });
@@ -1101,8 +1104,10 @@ impl AmbientAgentViewModel {
             self.environment_id_from_viewed_task = false;
 
             if let Some(model_id) = config.model_id.as_deref() {
+                let scope = DefaultTeamScope::resolve(ctx);
                 LLMPreferences::handle(ctx).update(ctx, |prefs, ctx| {
                     prefs.update_preferred_agent_mode_llm(
+                        &scope,
                         &LLMId::from(model_id),
                         self.terminal_view_id,
                         ctx,

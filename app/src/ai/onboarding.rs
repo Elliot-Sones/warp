@@ -6,7 +6,7 @@ use onboarding::{CreditPackOption, OnboardingAuthState};
 use warp_core::ui::icons::Icon;
 use warpui::{AppContext, SingletonEntity};
 
-use super::llms::{LLMInfo, LLMPreferences};
+use super::llms::{DefaultTeamScope, LLMInfo, LLMPreferences};
 use crate::auth::AuthStateProvider;
 use crate::pricing::{PricingInfoModel, onboarding_credit_pack_options};
 use crate::workspaces::user_workspaces::UserWorkspaces;
@@ -26,9 +26,12 @@ pub fn build_onboarding_models(
     prefs: &LLMPreferences,
     app: &AppContext,
 ) -> (Vec<OnboardingModelInfo>, LLMId) {
-    let default_id = prefs.get_default_base_model(app).id.clone();
+    // Onboarding runs before login and before any team is resolved, so there is genuinely no
+    // team scope yet; `DefaultTeamScope` resolves to the account's default (or none).
+    let scope = DefaultTeamScope::resolve(app);
+    let default_id = prefs.get_default_base_model(&scope, app).id.clone();
     let models: Vec<OnboardingModelInfo> = prefs
-        .get_base_llm_choices_for_agent_mode(app)
+        .get_base_llm_choices_for_agent_mode(&scope, app)
         .map(|llm| {
             let mut info = OnboardingModelInfo::from(llm);
             info.is_default = info.id == default_id;

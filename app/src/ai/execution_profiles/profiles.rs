@@ -1364,7 +1364,12 @@ impl AIExecutionProfilesModel {
                 .base_model
                 .as_ref()
                 .and_then(|id| llm_preferences.get_llm_info(id))
-                .unwrap_or_else(|| llm_preferences.get_default_base_model(ctx));
+                .unwrap_or_else(|| {
+                    llm_preferences.get_default_base_model(
+                        &crate::ai::llms::DefaultTeamScope::resolve(ctx),
+                        ctx,
+                    )
+                });
             send_telemetry_from_ctx!(
                 TelemetryEvent::AIExecutionProfileContextWindowSelected {
                     tokens: limit,

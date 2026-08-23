@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use warp::editor::CodeEditorModel;
 use warp::tui_export::{
     ActiveSession, BlocklistAIContextEvent, BlocklistAIContextModel, BlocklistAIInputModel,
-    InputType, InputTypeAutoDetectionSource, LLMPreferences, MAX_IMAGE_COUNT_FOR_QUERY,
-    PendingAttachmentSummary,
+    DefaultTeamScope, InputType, InputTypeAutoDetectionSource, LLMPreferences,
+    MAX_IMAGE_COUNT_FOR_QUERY, PendingAttachmentSummary,
 };
 use warp_core::features::FeatureFlag;
 use warp_editor::model::CoreEditorModel;
@@ -331,7 +331,12 @@ impl TuiAttachmentModel {
                 "Image attachment limit is {MAX_IMAGE_COUNT_FOR_QUERY} per query."
             ));
         }
-        if !LLMPreferences::as_ref(ctx).vision_supported(ctx, Some(self.terminal_surface_id)) {
+        let scope = DefaultTeamScope::resolve(ctx);
+        if !LLMPreferences::as_ref(ctx).vision_supported(
+            &scope,
+            ctx,
+            Some(self.terminal_surface_id),
+        ) {
             return Err("The selected model does not support image attachments.".to_owned());
         }
         Ok(())

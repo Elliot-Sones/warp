@@ -20,7 +20,7 @@ use crate::ai::execution_profiles::{
     ActionPermission, AskUserQuestionPermission, ExecutionProfileId, RunAgentsPermission,
     WriteToPtyPermission,
 };
-use crate::ai::llms::LLMPreferences;
+use crate::ai::llms::{DefaultTeamScope, LLMPreferences};
 use crate::appearance::Appearance;
 use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::settings::AISettings;
@@ -100,6 +100,10 @@ impl View for ExecutionProfileView {
         let profile = permissions.permissions_profile_for_id(app, &self.profile_id);
 
         let llm_preferences = LLMPreferences::as_ref(app);
+        // `render` has no view handle to mint a real per-window scope from (and this row is
+        // reused across panes/windows via the shared profile); reads the account's default
+        // team for display purposes. See `DefaultTeamScope`.
+        let scope = DefaultTeamScope::resolve(app);
 
         let base_model = profile
             .base_model
@@ -108,7 +112,7 @@ impl View for ExecutionProfileView {
             .map(|info| info.display_name.clone())
             .unwrap_or_else(|| {
                 llm_preferences
-                    .get_default_base_model(app)
+                    .get_default_base_model(&scope, app)
                     .display_name
                     .clone()
             });
@@ -120,7 +124,7 @@ impl View for ExecutionProfileView {
             .map(|info| info.display_name.clone())
             .unwrap_or_else(|| {
                 llm_preferences
-                    .get_default_cli_agent_model(app)
+                    .get_default_cli_agent_model(&scope, app)
                     .display_name
                     .clone()
             });
@@ -132,7 +136,7 @@ impl View for ExecutionProfileView {
             .map(|info| info.display_name.clone())
             .unwrap_or_else(|| {
                 llm_preferences
-                    .get_default_computer_use_model(app)
+                    .get_default_computer_use_model(&scope, app)
                     .display_name
                     .clone()
             });

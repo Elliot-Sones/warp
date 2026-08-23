@@ -8,7 +8,7 @@ use warpui::platform::TerminationMode;
 use warpui::{AppContext, ModelContext, SingletonEntity};
 
 use crate::ai::agent_sdk::output::{self, TableFormat};
-use crate::ai::llms::LLMPreferences;
+use crate::ai::llms::{DefaultTeamScope, LLMPreferences};
 
 /// Handle model-related CLI commands.
 pub fn run(
@@ -45,8 +45,9 @@ impl ModelCommandRunner {
             }
 
             let llm_prefs = LLMPreferences::as_ref(ctx);
+            let scope = DefaultTeamScope::resolve(ctx);
             let mut ids = BTreeSet::new();
-            for info in llm_prefs.get_base_llm_choices_for_agent_mode(ctx) {
+            for info in llm_prefs.get_base_llm_choices_for_agent_mode(&scope, ctx) {
                 ids.insert(info.id.to_string());
             }
 

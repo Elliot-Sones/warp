@@ -403,8 +403,9 @@ impl Network {
                 num_cols: size_info.columns(),
             }
         };
+        let scope = crate::ai::llms::DefaultTeamScope::resolve(ctx);
         let selected_model_id: String = crate::ai::llms::LLMPreferences::as_ref(ctx)
-            .get_active_base_model(ctx, Some(terminal_view_id))
+            .get_active_base_model(&scope, ctx, Some(terminal_view_id))
             .id
             .clone()
             .into();

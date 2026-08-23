@@ -38,7 +38,7 @@ use crate::ai::blocklist::{
     BlocklistAIHistoryEvent, BlocklistAIInputModel, InputConfig, InputType,
 };
 use crate::ai::execution_profiles::profiles::AIExecutionProfilesModel;
-use crate::ai::llms::LLMPreferences;
+use crate::ai::llms::{DefaultTeamScope, LLMPreferences};
 use crate::cloud_object::model::generic_string_model::StringModel;
 use crate::network::NetworkStatus;
 #[cfg(not(target_family = "wasm"))]
@@ -211,8 +211,9 @@ fn calculate_profile_model_selector_threshold(
         .font_cache()
         .em_width(appearance.monospace_font_family(), scaled_font_size);
 
+    let scope = DefaultTeamScope::resolve(ctx);
     let llm_preferences = LLMPreferences::as_ref(ctx);
-    let active_llm = llm_preferences.get_active_base_model(ctx, Some(terminal_view_id));
+    let active_llm = llm_preferences.get_active_base_model(&scope, ctx, Some(terminal_view_id));
     let model_name_char_count = active_llm.menu_display_name().chars().count() as f32;
     let model_text_width = model_name_char_count * em_width;
 

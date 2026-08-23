@@ -25,7 +25,7 @@ use crate::ai::agent::{
 };
 use crate::ai::block_context::BlockContext;
 use crate::ai::document::ai_document_model::AIDocumentId;
-use crate::ai::llms::{LLMPreferences, LLMPreferencesEvent};
+use crate::ai::llms::{DefaultTeamScope, LLMPreferences, LLMPreferencesEvent};
 use crate::ai::outline::RepoOutlines;
 use crate::code_review::github_repo_model::GitHubRepoModel;
 use crate::terminal::TerminalModel;
@@ -198,8 +198,13 @@ impl BlocklistAIContextModel {
         ctx.subscribe_to_model(&LLMPreferences::handle(ctx), |me, _, event, ctx| {
             if let LLMPreferencesEvent::UpdatedActiveAgentModeLLM = event {
                 let llm_prefs = LLMPreferences::as_ref(ctx);
-                let vision_supported =
-                    llm_prefs.vision_supported(ctx, Some(me.terminal_surface_id));
+                // This model has no view handle of its own to mint a real per-window scope
+                // from; see `DefaultTeamScope`.
+                let vision_supported = llm_prefs.vision_supported(
+                    &DefaultTeamScope::resolve(ctx),
+                    ctx,
+                    Some(me.terminal_surface_id),
+                );
                 if !vision_supported {
                     me.clear_pending_images(ctx);
                 }

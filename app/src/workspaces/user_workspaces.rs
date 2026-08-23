@@ -209,7 +209,7 @@ pub(crate) struct TeamContextForOperation {
 /// workspace-level data. Code with no window at all must not construct a scope to route around
 /// this; it should read across every team explicitly, the way
 /// `UserWorkspaces::teams_allow_codebase_context` does.
-pub(crate) trait TeamScope {
+pub trait TeamScope {
     fn team_uid(&self) -> Option<ServerId>;
 }
 
@@ -231,7 +231,7 @@ impl TeamContextForOperation {
 /// The team a view renders as, borrowed for the duration of a single read.
 ///
 /// It is resolved at the point of use so policy reads follow the view between windows.
-pub(crate) struct TeamContext<'a> {
+pub struct TeamContext<'a> {
     team_uid: Option<&'a ServerId>,
 }
 
@@ -583,6 +583,31 @@ impl UserWorkspaces {
         scope
             .team_uid()
             .and_then(|team_uid| self.team_from_uid(team_uid))
+    }
+
+    /// [`Self::team_context`], defaulting to the resolved-teamless scope when `view`'s window
+    /// team is not yet known (an unmounted view, or a window whose workspaces-metadata
+    /// response hasn't landed yet -- see [`TeamContext`]'s doc on why "unknown" isn't
+    /// "teamless"). A catalog read needs some answer to render immediately; defaulting to
+    /// teamless never substitutes another team's data, it only withholds a not-yet-confirmed
+    /// one until the real answer arrives and the view re-renders.
+    pub(crate) fn team_context_or_teamless<'a, T: Entity>(
+        &'a self,
+        view: &WeakViewHandle<T>,
+        app: &AppContext,
+    ) -> TeamContext<'a> {
+        self.team_context(view, app)
+            .unwrap_or(TeamContext { team_uid: None })
+    }
+
+    /// [`Self::team_context_or_teamless`] for callers that already have a `WindowId` (e.g. a
+    /// non-view data source keyed by window) rather than a `WeakViewHandle`, so they don't need
+    /// to mint or thread one just to resolve a scope.
+    pub fn team_context_for_window(&self, window_id: WindowId) -> TeamContext<'_> {
+        let team_uid = self
+            .team_uid_for_window(window_id)
+            .and_then(|team_uid| self.team_from_uid(team_uid).map(|team| &team.uid));
+        TeamContext { team_uid }
     }
 
     /// Returns the windows whose team assignment changed.
