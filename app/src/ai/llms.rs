@@ -2440,7 +2440,19 @@ impl LLMPreferences {
         app: &AppContext,
         terminal_view_id: Option<EntityId>,
     ) -> bool {
-        self.get_active_base_model(scope, app, terminal_view_id)
+        self.vision_supported_for_team_uid(scope.team_uid(), app, terminal_view_id)
+    }
+
+    /// [`Self::vision_supported`] for a caller with a raw team uid already in hand rather
+    /// than a live [`TeamScope`]. See [`Self::get_base_llm_choices_for_agent_mode_for_team_uid`]
+    /// for why this exists.
+    pub fn vision_supported_for_team_uid(
+        &self,
+        team_uid: Option<ServerId>,
+        app: &AppContext,
+        terminal_view_id: Option<EntityId>,
+    ) -> bool {
+        self.get_active_base_model_for_team_uid(team_uid, app, terminal_view_id)
             .vision_supported
     }
 

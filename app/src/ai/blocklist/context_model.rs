@@ -11,6 +11,7 @@ use warp_core::features::FeatureFlag;
 use warp_util::local_or_remote_path::LocalOrRemotePath;
 use warpui::{
     AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity, WeakModelHandle,
+    WeakViewHandle,
 };
 
 use super::agent_view::{AgentViewEntryOrigin, EnterAgentViewError};
@@ -25,16 +26,17 @@ use crate::ai::agent::{
 };
 use crate::ai::block_context::BlockContext;
 use crate::ai::document::ai_document_model::AIDocumentId;
-use crate::ai::llms::{DefaultTeamScope, LLMPreferences, LLMPreferencesEvent};
+use crate::ai::llms::{LLMPreferences, LLMPreferencesEvent};
 use crate::ai::outline::RepoOutlines;
 use crate::code_review::github_repo_model::GitHubRepoModel;
 use crate::terminal::TerminalModel;
+use crate::terminal::TerminalView;
 use crate::terminal::event::{BlockCompletedEvent, BlockType};
 use crate::terminal::model::block::{BlockId, BlockMetadata};
 use crate::terminal::model::session::Sessions;
 use crate::terminal::model_events::{ModelEvent, ModelEventDispatcher};
 use crate::util::git::{PrInfo, RepositoryInfo};
-use crate::workspaces::user_workspaces::UserWorkspaces;
+use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 
 /// A non-image file picked via the "attach file" button, stored until query submission.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,6 +105,12 @@ pub struct BlocklistAIContextModel {
     /// The ID of the terminal surface this model is associated with.
     terminal_surface_id: EntityId,
 
+    /// Weak handle to the terminal view, so catalog reads can scope to its current window
+    /// instead of an ambient default. `None` only for test/mock constructors that have no
+    /// real view to back this model; those callers exercise unrelated logic and reading as
+    /// teamless for them is correct, not merely convenient.
+    terminal_view: Option<WeakViewHandle<TerminalView>>,
+
     /// AI document ID to be included as context with the next AI query.
     /// When set, the document content will be attached as plain text context.
     pending_document_id: Option<AIDocumentId>,
@@ -153,9 +161,11 @@ impl BlocklistAIContextModel {
         model_event_dispatcher: &ModelHandle<ModelEventDispatcher>,
         terminal_model: Arc<FairMutex<TerminalModel>>,
         terminal_surface_id: EntityId,
+        terminal_view: WeakViewHandle<TerminalView>,
         conversation_selection: ConversationSelectionHandle,
         ctx: &mut ModelContext<Self>,
     ) -> Self {
+        let terminal_view = Some(terminal_view);
         ctx.subscribe_to_model(
             model_event_dispatcher,
             move |me, _, event, ctx| match event {
@@ -198,10 +208,15 @@ impl BlocklistAIContextModel {
         ctx.subscribe_to_model(&LLMPreferences::handle(ctx), |me, _, event, ctx| {
             if let LLMPreferencesEvent::UpdatedActiveAgentModeLLM = event {
                 let llm_prefs = LLMPreferences::as_ref(ctx);
-                // This model has no view handle of its own to mint a real per-window scope
-                // from; see `DefaultTeamScope`.
-                let vision_supported = llm_prefs.vision_supported(
-                    &DefaultTeamScope::resolve(ctx),
+                let team_uid = me
+                    .terminal_view
+                    .as_ref()
+                    .and_then(|view| view.window_id(ctx))
+                    .and_then(|window_id| {
+                        UserWorkspaces::as_ref(ctx).team_context_for_window(window_id).team_uid()
+                    });
+                let vision_supported = llm_prefs.vision_supported_for_team_uid(
+                    team_uid,
                     ctx,
                     Some(me.terminal_surface_id),
                 );
@@ -230,6 +245,7 @@ impl BlocklistAIContextModel {
             pending_attachments: Default::default(),
             conversation_selection,
             terminal_surface_id,
+            terminal_view,
             pending_inline_diff_hunk_attachments: Default::default(),
             pending_document_id: None,
             auto_attached_agent_view_user_block_ids: Vec::new(),
@@ -252,6 +268,7 @@ impl BlocklistAIContextModel {
             pending_attachments: Default::default(),
             conversation_selection,
             terminal_surface_id,
+            terminal_view: None,
             pending_inline_diff_hunk_attachments: Default::default(),
             pending_document_id: None,
             auto_attached_agent_view_user_block_ids: Vec::new(),
