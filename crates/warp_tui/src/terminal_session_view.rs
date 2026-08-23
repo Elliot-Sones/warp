@@ -1538,6 +1538,7 @@ impl TuiTerminalSessionView {
                 &model_events,
                 model.clone(),
                 terminal_surface_id,
+                terminal_surface.clone(),
                 conversation_selection.clone(),
                 ctx,
             )

@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use ai::LLMProvider;
 use ai::api_keys::ApiKeyManager;
-use warp::tui_export::{UserWorkspaces, register_tui_session_view_test_singletons};
+use warp::tui_export::{DefaultTeamScope, UserWorkspaces, register_tui_session_view_test_singletons};
 use warp_core::features::FeatureFlag;
 use warpui::SingletonEntity as _;
 use warpui_core::elements::tui::{TuiElement, TuiText};
