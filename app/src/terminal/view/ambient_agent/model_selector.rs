@@ -442,9 +442,8 @@ impl ModelSelector {
 
         // Branch on harness: third-party harnesses show their own model list (e.g. opus,
         // sonnet, haiku), while Oz / no-harness fall back to the Agent Mode LLM list.
-        let scope = ResolvedTeamScope::from_scope(
-            &UserWorkspaces::as_ref(ctx).team_context_for_view(ctx),
-        );
+        let scope =
+            ResolvedTeamScope::from_scope(&UserWorkspaces::as_ref(ctx).team_context_for_view(ctx));
         let (mut items, selected_action): (
             Vec<MenuItem<ModelSelectorAction>>,
             ModelSelectorAction,

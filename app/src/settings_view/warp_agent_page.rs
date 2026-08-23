@@ -1255,9 +1255,8 @@ impl WarpAgentPageView {
     /// one of their custom-endpoint models. `auto` models report `false` since
     /// they always consume Warp credits.
     fn active_base_model_is_byo_covered(ctx: &ViewContext<Self>) -> bool {
-        let scope = ResolvedTeamScope::from_scope(
-            &UserWorkspaces::as_ref(ctx).team_context_for_view(ctx),
-        );
+        let scope =
+            ResolvedTeamScope::from_scope(&UserWorkspaces::as_ref(ctx).team_context_for_view(ctx));
         let (active_id, active_provider) = {
             let prefs = LLMPreferences::as_ref(ctx);
             let active = prefs.get_active_base_model(&scope, ctx, None);
@@ -1275,9 +1274,8 @@ impl WarpAgentPageView {
     /// The display name of the user's current default Agent Mode model, used in
     /// the prompt copy (e.g. "auto (cost-efficient)").
     fn active_base_model_display_name(ctx: &ViewContext<Self>) -> String {
-        let scope = ResolvedTeamScope::from_scope(
-            &UserWorkspaces::as_ref(ctx).team_context_for_view(ctx),
-        );
+        let scope =
+            ResolvedTeamScope::from_scope(&UserWorkspaces::as_ref(ctx).team_context_for_view(ctx));
         LLMPreferences::as_ref(ctx)
             .get_active_base_model(&scope, ctx, None)
             .display_name
@@ -1338,9 +1336,8 @@ impl WarpAgentPageView {
         if !Self::should_offer_default_model_switch(ctx) {
             return;
         }
-        let scope = ResolvedTeamScope::from_scope(
-            &UserWorkspaces::as_ref(ctx).team_context_for_view(ctx),
-        );
+        let scope =
+            ResolvedTeamScope::from_scope(&UserWorkspaces::as_ref(ctx).team_context_for_view(ctx));
         let choices: Vec<(LLMId, String)> = LLMPreferences::as_ref(ctx)
             .get_base_llm_choices_for_agent_mode(&scope, ctx)
             .filter(|llm| llm.provider == provider)

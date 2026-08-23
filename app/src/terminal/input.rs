@@ -4672,9 +4672,8 @@ impl Input {
     /// front instead of failing at spawn time.
     #[cfg(all(feature = "local_fs", not(target_family = "wasm")))]
     fn block_cloud_handoff_if_model_unsupported(&self, ctx: &mut ViewContext<Self>) -> bool {
-        let scope = ResolvedTeamScope::from_scope(
-            &UserWorkspaces::as_ref(ctx).team_context_for_view(ctx),
-        );
+        let scope =
+            ResolvedTeamScope::from_scope(&UserWorkspaces::as_ref(ctx).team_context_for_view(ctx));
         if LLMPreferences::as_ref(ctx).is_active_base_model_cloud_runnable(
             &scope,
             self.terminal_view_id,
@@ -6162,9 +6161,8 @@ impl Input {
 
         let llm_prefs = LLMPreferences::as_ref(ctx);
 
-        let scope = ResolvedTeamScope::from_scope(
-            &UserWorkspaces::as_ref(ctx).team_context_for_view(ctx),
-        );
+        let scope =
+            ResolvedTeamScope::from_scope(&UserWorkspaces::as_ref(ctx).team_context_for_view(ctx));
         let vision_supported = llm_prefs.vision_supported(&scope, ctx, Some(self.terminal_view_id));
 
         let num_images_attached = self.ai_context_model.as_ref(ctx).pending_images().len();

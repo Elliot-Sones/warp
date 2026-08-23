@@ -2,7 +2,9 @@ use url::Url;
 use warpui::{App, EntityId};
 
 use super::*;
-use crate::ai::llms::{AvailableLLMs, DefaultTeamScope, LLMId, LLMInfo, LLMPreferences, ModelsByFeature};
+use crate::ai::llms::{
+    AvailableLLMs, DefaultTeamScope, LLMId, LLMInfo, LLMPreferences, ModelsByFeature,
+};
 use crate::server::server_api::ClientError;
 use crate::test_util::terminal::initialize_app_for_terminal_view;
 fn attachment() -> AttachmentInput {
