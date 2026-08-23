@@ -40,10 +40,16 @@ on:
       channel:
         type: string
         required: true
+      # TEMPORARY TEST SCAFFOLDING (arm64-native-test): build_linux/build_macos/build_web
+      # default to false below (only for this manual-trigger input block; the workflow_call
+      # inputs above are untouched) so a workflow_dispatch test run exercises only the
+      # Windows path. collect_results reads these same inputs to decide which platforms
+      # are "disabled" and excludes them from its pass/fail rollup, so this does not make
+      # the run report a spurious failure. Restore all three to `default: true` before merge.
       build_linux:
         description: Build Linux artifacts.
         type: boolean
-        default: true
+        default: false
       build_windows:
         description: Build Windows artifacts.
         type: boolean
@@ -51,17 +57,26 @@ on:
       build_macos:
         description: Build macOS artifacts.
         type: boolean
-        default: true
+        default: false
       build_web:
         description: Build web artifacts.
         type: boolean
-        default: true
+        default: false
 
 env:
   CARGO_TERM_COLOR: always
   CONFIG_FILE: ".github/workflows/release_configurations.json"
 
 jobs:
+  # ============================================================================
+  # TEMPORARY TEST SCAFFOLDING (arm64-native-test) — DO NOT MERGE THIS COMMIT.
+  # See the workflow_dispatch build_linux/build_macos/build_web inputs above
+  # (defaulted to false) and the matrix.include comments on
+  # build_windows_tui_binaries, release_windows_tui, and release_windows below
+  # for the full mechanism. It isolates a manual test run to the Windows arm64
+  # path only. Revert this single, self-contained commit before this PR merges.
+  # ============================================================================
+
   # Perform all once-per-release steps.  Dependent jobs will build release
   # assets and upload them as appropriate.
   prepare_release:
@@ -2044,8 +2059,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: x64
-            runner: windows-latest-large
+          # TEMPORARY TEST SCAFFOLDING (arm64-native-test): the x64 entry is removed from this
+          # matrix (not gated by `if:`, which cannot see the `matrix` context at the job level)
+          # to isolate the Windows arm64 job. Restore this entry before merge.
+          # - arch: x64
+          #   runner: windows-latest-large
           - arch: arm64
             runner: windows-11-arm
     steps:
@@ -2114,9 +2132,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: x64
-            release_arch: x86_64
-            runner: windows-latest-large
+          # TEMPORARY TEST SCAFFOLDING (arm64-native-test): the x64 entry is removed from this
+          # matrix (not gated by `if:`, which cannot see the `matrix` context at the job level)
+          # to isolate the Windows arm64 job. Restore this entry before merge.
+          # - arch: x64
+          #   release_arch: x86_64
+          #   runner: windows-latest-large
           - arch: arm64
             release_arch: aarch64
             runner: windows-11-arm
@@ -2258,6 +2279,9 @@ jobs:
     name: Build Release Binary (Windows ${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     needs: prepare_release
+    # Not restricted to arm64 by the TEMPORARY TEST SCAFFOLDING below: the x64 leg still runs
+    # here because it alone produces the canonical Windows settings schema artifact that the
+    # arm64 legs of release_windows/release_windows_tui download.
     if: ${{ inputs.build_windows != false }}
     timeout-minutes: 150
     strategy:
@@ -2333,8 +2357,11 @@ jobs:
     strategy:
       matrix:
         include:
-          - arch: x64
-            runner: windows-latest-large
+          # TEMPORARY TEST SCAFFOLDING (arm64-native-test): the x64 entry is removed from this
+          # matrix (not gated by `if:`, which cannot see the `matrix` context at the job level)
+          # to isolate the Windows arm64 job. Restore this entry before merge.
+          # - arch: x64
+          #   runner: windows-latest-large
           - arch: arm64
             runner: windows-11-arm
     env:
