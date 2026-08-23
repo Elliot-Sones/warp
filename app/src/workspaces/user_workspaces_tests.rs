@@ -52,7 +52,7 @@ use warpui_extras::user_preferences;
 use super::*;
 use crate::ai::blocklist::is_agent_mode_autonomy_allowed;
 use crate::ai::execution_profiles::ActionPermission;
-use crate::ai::llms::LLMModelHost;
+use crate::ai::llms::{LLMModelHost, LLMProvider};
 use crate::auth::AuthManager;
 use crate::cloud_object::model::persistence::CloudModel;
 use crate::cloud_object::{CloudObject, CloudObjectGuest};
@@ -75,8 +75,9 @@ use crate::workspaces::team_tester::TeamTesterStatus;
 use crate::workspaces::update_manager::TeamUpdateManager;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 use crate::workspaces::workspace::{
-    AdminEnablementSetting, EnforceableSetting, HostEnablementSetting, LlmHostSettings,
-    MultiAdminPolicy, PurchaseAddOnCreditsPolicy, SplitListSetting, Workspace,
+    AdminEnablementSetting, ByoFirstPartyKey, EnforceableSetting, HostEnablementSetting,
+    LlmHostSettings, ManagedByokByoePolicy, MultiAdminPolicy, PurchaseAddOnCreditsPolicy,
+    SplitListSetting, TeamByoSettings, Workspace,
 };
 
 #[derive(Default)]
@@ -1689,6 +1690,359 @@ fn test_ai_autonomy_falls_back_to_the_workspace_layer_with_no_teams() {
             assert!(
                 is_agent_mode_autonomy_allowed(&scope, ctx),
                 "a user with no teams reads the workspace layer, which is team-neutral for them"
+            );
+        });
+    })
+}
+
+/// Two teams under a plan that manages BYOK/BYOE centrally, with opposing `team_byo` policy:
+/// `team_a` lets its members bring their own credentials, `team_b` does not.
+fn two_teams_with_opposing_byo_policy() -> (Team, Team) {
+    let (mut team_a, mut team_b) = two_teams();
+    for team in [&mut team_a, &mut team_b] {
+        team.billing_metadata.tier.managed_byok_byoe_policy =
+            Some(ManagedByokByoePolicy { enabled: true });
+    }
+    team_a.settings.team_byo = Some(TeamByoSettings {
+        first_party_enabled: true,
+        endpoints_enabled: true,
+        allow_user_keys: true,
+        allow_user_endpoints: true,
+        first_party_keys: vec![],
+        endpoints: vec![],
+    });
+    team_b.settings.team_byo = Some(TeamByoSettings {
+        first_party_enabled: true,
+        endpoints_enabled: true,
+        allow_user_keys: false,
+        allow_user_endpoints: false,
+        first_party_keys: vec![ByoFirstPartyKey {
+            provider: LLMProvider::Anthropic,
+            credential_uid: "team-b-anthropic".to_string(),
+        }],
+        endpoints: vec![],
+    });
+    (team_a, team_b)
+}
+
+#[test]
+fn member_byo_policy_follows_each_windows_own_team() {
+    let (team_a, team_b) = two_teams_with_opposing_byo_policy();
+    let mut workspace = workspace_for_test(&team_a);
+    workspace.teams.push(team_b.clone());
+
+    App::test((), |mut app| async move {
+        initialize_window_team_test_app(&mut app, vec![workspace]);
+
+        let (window_a, _view_a) = create_test_window(&mut app);
+        let (window_b, _view_b) = create_test_window(&mut app);
+        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
+            user_workspaces.set_team_for_window(window_a, team_a.uid, ctx);
+            user_workspaces.set_team_for_window(window_b, team_b.uid, ctx);
+        });
+
+        app.read(|ctx| {
+            let user_workspaces = UserWorkspaces::as_ref(ctx);
+            let scope_a = user_workspaces.team_context_for_window_for_test(window_a);
+            let scope_b = user_workspaces.team_context_for_window_for_test(window_b);
+
+            assert!(
+                user_workspaces.are_member_byo_keys_allowed(&scope_a),
+                "the window on the permissive team should allow member API keys"
+            );
+            assert!(
+                user_workspaces.are_member_byo_endpoints_allowed(&scope_a),
+                "the window on the permissive team should allow member custom endpoints"
+            );
+            assert!(
+                !user_workspaces.are_member_byo_keys_allowed(&scope_b),
+                "the window on the restrictive team should not allow member API keys"
+            );
+            assert!(
+                !user_workspaces.are_member_byo_endpoints_allowed(&scope_b),
+                "the window on the restrictive team should not allow member custom endpoints"
+            );
+        });
+    })
+}
+
+#[test]
+fn team_first_party_key_follows_each_windows_own_team() {
+    let (team_a, team_b) = two_teams_with_opposing_byo_policy();
+    let mut workspace = workspace_for_test(&team_a);
+    workspace.teams.push(team_b.clone());
+
+    App::test((), |mut app| async move {
+        initialize_window_team_test_app(&mut app, vec![workspace]);
+
+        let (window_a, _view_a) = create_test_window(&mut app);
+        let (window_b, _view_b) = create_test_window(&mut app);
+        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
+            user_workspaces.set_team_for_window(window_a, team_a.uid, ctx);
+            user_workspaces.set_team_for_window(window_b, team_b.uid, ctx);
+        });
+
+        app.read(|ctx| {
+            let user_workspaces = UserWorkspaces::as_ref(ctx);
+            assert!(
+                !user_workspaces.has_team_first_party_key(
+                    &user_workspaces.team_context_for_window_for_test(window_a),
+                    LLMProvider::Anthropic,
+                ),
+                "team A provides no first-party key, so its window should report none"
+            );
+            assert!(
+                user_workspaces.has_team_first_party_key(
+                    &user_workspaces.team_context_for_window_for_test(window_b),
+                    LLMProvider::Anthropic,
+                ),
+                "team B provides an Anthropic key, so its window should report one"
+            );
+            assert!(
+                !user_workspaces.has_team_first_party_key(
+                    &user_workspaces.team_context_for_window_for_test(window_b),
+                    LLMProvider::OpenAI,
+                ),
+                "team B provides no OpenAI key, so its window should report none for OpenAI"
+            );
+        });
+    })
+}
+
+/// A scope with no team reads the workspace's `team_byo`, which is the intended answer for a
+/// teamless user and for a window with no team selected. It must be a real read, not a
+/// permissive constant: a workspace policy that restricts members has to bind.
+fn assert_teamless_window_reads_workspace_policy(allow_member_credentials: bool) {
+    let (_team_a, team_b) = two_teams_with_opposing_byo_policy();
+    let mut workspace = workspace_for_test(&team_b);
+    // Reconciliation assigns a teamless window to the workspace's first team, so the window
+    // can only stay teamless while the workspace itself has no teams to fall back to.
+    workspace.teams.clear();
+    workspace.settings.team_byo = Some(TeamByoSettings {
+        first_party_enabled: true,
+        endpoints_enabled: true,
+        allow_user_keys: allow_member_credentials,
+        allow_user_endpoints: allow_member_credentials,
+        first_party_keys: vec![ByoFirstPartyKey {
+            provider: LLMProvider::Anthropic,
+            credential_uid: "workspace-anthropic".to_string(),
+        }],
+        endpoints: vec![],
+    });
+
+    App::test((), |mut app| async move {
+        initialize_window_team_test_app(&mut app, vec![workspace]);
+
+        let (window_id, _view) = create_test_window(&mut app);
+        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
+            user_workspaces.register_window(window_id, None, ctx);
+        });
+
+        app.read(|ctx| {
+            let user_workspaces = UserWorkspaces::as_ref(ctx);
+            let scope = user_workspaces.team_context_for_window_for_test(window_id);
+            assert_eq!(scope.team_uid(), None);
+            assert!(
+                user_workspaces.is_managed_byok_byoe_enabled(),
+                "the plan still manages BYOK/BYOE centrally; only the team is missing"
+            );
+            assert_eq!(
+                user_workspaces.are_member_byo_keys_allowed(&scope),
+                allow_member_credentials,
+                "a teamless window must read the workspace's key policy"
+            );
+            assert_eq!(
+                user_workspaces.are_member_byo_endpoints_allowed(&scope),
+                allow_member_credentials,
+                "a teamless window must read the workspace's endpoint policy"
+            );
+            assert!(
+                user_workspaces.has_team_first_party_key(&scope, LLMProvider::Anthropic),
+                "a teamless window must see the workspace's first-party key"
+            );
+        });
+    })
+}
+
+#[test]
+fn member_byo_policy_for_a_window_with_no_team_follows_a_permissive_workspace() {
+    assert_teamless_window_reads_workspace_policy(true);
+}
+
+/// The half that a hardcoded permissive answer would have got wrong.
+#[test]
+fn member_byo_policy_for_a_window_with_no_team_follows_a_restrictive_workspace() {
+    assert_teamless_window_reads_workspace_policy(false);
+}
+
+/// A *multi-team* user's teamless window must not inherit any team's policy -- least of all a
+/// permissive `workspace.settings.team_byo`, which is really just one arbitrarily-chosen
+/// team's effective settings once the user belongs to any team at all. Contrast with
+/// [`assert_teamless_window_reads_workspace_policy`], where the workspace fallback is correct
+/// because the user belongs to no team at all.
+#[test]
+fn member_byo_policy_denies_a_multi_team_users_teamless_window() {
+    let (_team_a, team_b) = two_teams_with_opposing_byo_policy();
+    let mut workspace = workspace_for_test(&team_b);
+    // Permissive on purpose: if the teamless scope fell through to this ambient value, both
+    // assertions below would flip.
+    workspace.settings.team_byo = Some(TeamByoSettings {
+        first_party_enabled: true,
+        endpoints_enabled: true,
+        allow_user_keys: true,
+        allow_user_endpoints: true,
+        first_party_keys: vec![],
+        endpoints: vec![],
+    });
+
+    App::test((), |mut app| async move {
+        initialize_window_team_test_app(&mut app, vec![workspace]);
+
+        let (window_id, _view) = create_test_window(&mut app);
+        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
+            user_workspaces.register_window(window_id, None, ctx);
+        });
+
+        app.read(|ctx| {
+            let user_workspaces = UserWorkspaces::as_ref(ctx);
+            assert!(user_workspaces.has_teams());
+            let scope = user_workspaces.team_context_for_window_for_test(window_id);
+            assert_eq!(scope.team_uid(), None);
+            assert!(user_workspaces.is_managed_byok_byoe_enabled());
+            assert!(
+                !user_workspaces.are_member_byo_keys_allowed(&scope),
+                "a multi-team user's teamless window must not inherit any team's key policy"
+            );
+            assert!(
+                !user_workspaces.are_member_byo_endpoints_allowed(&scope),
+                "a multi-team user's teamless window must not inherit any team's endpoint policy"
+            );
+        });
+    })
+}
+
+/// `team_byo` is only administered by plans that manage credentials centrally, so without
+/// that entitlement the team's policy is inert and the plan's own BYO entitlement decides.
+#[test]
+fn member_byo_policy_is_unrestricted_without_the_managed_byok_entitlement() {
+    let (_team_a, mut team_b) = two_teams_with_opposing_byo_policy();
+    team_b.billing_metadata.tier.managed_byok_byoe_policy = None;
+    let workspace = workspace_for_test(&team_b);
+
+    App::test((), |mut app| async move {
+        initialize_window_team_test_app(&mut app, vec![workspace]);
+
+        let (window_id, _view) = create_test_window(&mut app);
+        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
+            user_workspaces.set_team_for_window(window_id, team_b.uid, ctx);
+        });
+
+        app.read(|ctx| {
+            let user_workspaces = UserWorkspaces::as_ref(ctx);
+            let scope = user_workspaces.team_context_for_window_for_test(window_id);
+            assert_eq!(scope.team_uid(), Some(team_b.uid));
+            assert!(!user_workspaces.is_managed_byok_byoe_enabled());
+            assert!(
+                user_workspaces.are_member_byo_keys_allowed(&scope),
+                "a restrictive team_byo should be inert without the managed BYOK entitlement"
+            );
+            assert!(user_workspaces.are_member_byo_endpoints_allowed(&scope));
+        });
+    })
+}
+
+/// The settings page resolves its scope from a view handle rather than a window, so the
+/// handle-based path has to agree with the window-based one it is a wrapper over.
+#[test]
+fn member_byo_policy_resolved_from_a_view_handle_matches_its_window() {
+    let (team_a, team_b) = two_teams_with_opposing_byo_policy();
+    let mut workspace = workspace_for_test(&team_a);
+    workspace.teams.push(team_b.clone());
+
+    App::test((), |mut app| async move {
+        initialize_window_team_test_app(&mut app, vec![workspace]);
+
+        let (window_a, view_a) = create_test_window(&mut app);
+        let (window_b, view_b) = create_test_window(&mut app);
+        let (weak_a, weak_b) = (view_a.downgrade(), view_b.downgrade());
+        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
+            user_workspaces.set_team_for_window(window_a, team_a.uid, ctx);
+            user_workspaces.set_team_for_window(window_b, team_b.uid, ctx);
+        });
+
+        app.read(|ctx| {
+            let user_workspaces = UserWorkspaces::as_ref(ctx);
+            let scope_a = user_workspaces.team_context(&weak_a, ctx);
+            let scope_b = user_workspaces.team_context(&weak_b, ctx);
+            assert!(user_workspaces.are_member_byo_keys_allowed(&scope_a));
+            assert!(!user_workspaces.are_member_byo_keys_allowed(&scope_b));
+        });
+    })
+}
+
+/// Guards the shape of the getters rather than a reachable user scenario: a scope that names
+/// an unresolvable team must deny, not fall through to the no-team branch. Simplifying either
+/// getter to `is_none_or` would silently invert that into inheriting whichever policy the
+/// no-team branch grants, which is exactly what this migration exists to stop, and nothing
+/// else in the suite would fail.
+#[test]
+fn member_byo_policy_denies_a_scope_naming_an_unresolvable_team() {
+    let (team_a, _team_b) = two_teams_with_opposing_byo_policy();
+    let workspace = workspace_for_test(&team_a);
+
+    App::test((), |mut app| async move {
+        initialize_window_team_test_app(&mut app, vec![workspace]);
+
+        let unresolvable_team_scope = TeamContextForOperation::new_for_test(9999.into());
+        app.read(|ctx| {
+            let user_workspaces = UserWorkspaces::as_ref(ctx);
+            assert!(user_workspaces.is_managed_byok_byoe_enabled());
+            assert!(
+                !user_workspaces.are_member_byo_keys_allowed(&unresolvable_team_scope),
+                "a team whose policy cannot be read must not inherit another team's"
+            );
+            assert!(
+                !user_workspaces.are_member_byo_endpoints_allowed(&unresolvable_team_scope),
+                "a team whose policy cannot be read must not inherit another team's"
+            );
+        });
+    })
+}
+
+/// Reconciliation can move a window onto a different team, and the policy read has to move
+/// with it rather than keep answering for the team the window was on before.
+#[test]
+fn member_byo_policy_follows_a_window_reconciled_onto_another_team() {
+    let (team_a, team_b) = two_teams_with_opposing_byo_policy();
+    let mut workspace = workspace_for_test(&team_a);
+    workspace.teams.push(team_b.clone());
+
+    App::test((), |mut app| async move {
+        initialize_window_team_test_app(&mut app, vec![workspace]);
+
+        let (window_id, _view) = create_test_window(&mut app);
+        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
+            user_workspaces.set_team_for_window(window_id, team_a.uid, ctx);
+        });
+
+        app.read(|ctx| {
+            let user_workspaces = UserWorkspaces::as_ref(ctx);
+            assert!(user_workspaces.are_member_byo_keys_allowed(
+                &user_workspaces.team_context_for_window_for_test(window_id)
+            ));
+        });
+
+        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
+            user_workspaces.update_workspaces(vec![workspace_for_test(&team_b)], ctx);
+        });
+
+        app.read(|ctx| {
+            let user_workspaces = UserWorkspaces::as_ref(ctx);
+            assert!(
+                !user_workspaces.are_member_byo_keys_allowed(
+                    &user_workspaces.team_context_for_window_for_test(window_id)
+                ),
+                "the window reconciled onto the restrictive team, so its policy applies now"
             );
         });
     })

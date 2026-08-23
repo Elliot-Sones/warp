@@ -64,7 +64,9 @@ pub fn first_party_key_source_for_provider(
     app: &AppContext,
 ) -> Option<ByoKeySource> {
     let workspaces = UserWorkspaces::as_ref(app);
-    if workspaces.are_member_byo_keys_allowed() && is_using_api_key_for_provider(provider, app) {
+    if workspaces.are_member_byo_keys_allowed_for_arbitrary_team()
+        && is_using_api_key_for_provider(provider, app)
+    {
         return Some(ByoKeySource::UserProvided);
     }
     if is_using_team_first_party_key_for_provider(provider, app) {
@@ -100,7 +102,9 @@ pub fn byo_key_source_for_model(llm: &LLMInfo, app: &AppContext) -> Option<ByoKe
     let is_custom_endpoint = LLMPreferences::as_ref(app)
         .custom_llm_info_for_id(&llm.id)
         .is_some();
-    if is_custom_endpoint && UserWorkspaces::as_ref(app).are_member_byo_endpoints_allowed() {
+    if is_custom_endpoint
+        && UserWorkspaces::as_ref(app).are_member_byo_endpoints_allowed_for_arbitrary_team()
+    {
         return Some(ByoKeySource::UserProvided);
     }
     if is_using_team_byo_endpoint_for_model(llm, app) {
@@ -1164,7 +1168,8 @@ impl LLMPreferences {
 
     fn custom_inference_enabled(app: &AppContext) -> bool {
         let workspaces = UserWorkspaces::as_ref(app);
-        workspaces.is_custom_inference_enabled(app) && workspaces.are_member_byo_endpoints_allowed()
+        workspaces.is_custom_inference_enabled(app)
+            && workspaces.are_member_byo_endpoints_allowed_for_arbitrary_team()
     }
 
     /// Resolves a custom model router by its `config_key`/`LLMId`.

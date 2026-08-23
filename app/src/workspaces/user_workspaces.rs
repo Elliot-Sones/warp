@@ -23,7 +23,7 @@ use super::workspace::{
     HostEnablementSetting, UgcCollectionEnablementSetting, Workspace, WorkspaceUid,
 };
 use crate::ai::credit_availability::AICreditAvailability;
-use crate::ai::llms::LLMModelHost;
+use crate::ai::llms::{LLMModelHost, LLMProvider};
 use crate::ai::request_usage_model::AIRequestUsageModel;
 use crate::auth::{AuthStateProvider, UserUid};
 use crate::channel::ChannelState;
@@ -45,7 +45,7 @@ use crate::workspaces::workspace::{
 };
 use crate::workspaces::workspace::{
     AiAutonomySettings, AiOverages, PurchaseAddOnCreditsPolicy, SandboxedAgentSettings,
-    UsageBasedPricingSettings,
+    TeamByoSettings, UsageBasedPricingSettings,
 };
 
 const STRIPE_SUBSCRIPTION_INTERVAL_PAGE_PREFIX: &str = "/upgrade";
@@ -220,9 +220,6 @@ impl TeamScope for TeamContextForOperation {
 
 #[cfg(test)]
 impl TeamContextForOperation {
-    // Nothing constructs a test context yet; remove this `#[allow(dead_code)]` once a Group 1
-    // migration PR has a real call site.
-    #[allow(dead_code)]
     pub(crate) fn new_for_test(team_uid: ServerId) -> Self {
         Self {
             team_uid: Some(team_uid),
@@ -493,8 +490,6 @@ impl UserWorkspaces {
         Rc::new(|_| TeamContext { team_uid: None })
     }
 
-    /// Resolves `view`'s window team for one read. See [`TeamContext`].
-    ///
     /// A view that has left its window resolves the same way as a window with no team: to no
     /// team. Both mean there is no team to govern the read, and a caller on a render path has
     /// no better answer to give than that.
@@ -506,6 +501,49 @@ impl UserWorkspaces {
         let team_uid = self.team_for_view_handle(view, app).map(|team| &team.uid);
         TeamContext { team_uid }
     }
+
+    /// [`Self::team_context`] for a view that is still inside its own constructor, when a
+    /// [`ViewContext`] is in hand but a [`WeakViewHandle`] would not yet resolve.
+    ///
+    /// [`ViewContext::window_id`] is a plain field valid throughout construction, which is why
+    /// this takes the context rather than a handle.
+    ///
+    /// The exchange for a scope is deliberately a view or a `ViewContext`, never a raw
+    /// [`WindowId`]: an id-taking form would incentivise passing ids around, and an id is
+    /// weaker evidence than a live context because a pane dragged between windows carries its
+    /// models with it.
+    pub(crate) fn team_context_for_view<T: Entity>(&self, ctx: &ViewContext<T>) -> TeamContext<'_> {
+        self.team_context_for_window_id(ctx.window_id())
+    }
+
+    fn team_context_for_window_id(&self, window_id: WindowId) -> TeamContext<'_> {
+        TeamContext {
+            team_uid: self
+                .team_uid_for_window(window_id)
+                .and_then(|team_uid| self.team_from_uid(team_uid))
+                .map(|team| &team.uid),
+        }
+    }
+
+    /// [`Self::team_context_for_view`] for tests, which build scopes for bare windows rather
+    /// than standing up a view for each one. Production exchanges a view or a [`ViewContext`]
+    /// for a scope; this is `#[cfg(test)]` precisely so that contract holds.
+    #[cfg(test)]
+    pub(crate) fn team_context_for_window_for_test(&self, window_id: WindowId) -> TeamContext<'_> {
+        self.team_context_for_window_id(window_id)
+    }
+
+    /// The team a scope names, when it names one that is still in the current workspace.
+    ///
+    /// Deliberately private. Callers get a resolved *setting* from a getter that takes their
+    /// scope, never a `&Team` they could carry somewhere the scope never reached. Wanting a
+    /// `&Team` at a call site means the read belongs behind a new getter here instead.
+    fn team_from_scope<S: TeamScope + ?Sized>(&self, scope: &S) -> Option<&Team> {
+        scope
+            .team_uid()
+            .and_then(|team_uid| self.team_from_uid(team_uid))
+    }
+
     /// Returns the windows whose team assignment changed.
     #[must_use]
     fn reconcile_window_team_assignments(&mut self) -> Vec<WindowId> {
@@ -882,22 +920,6 @@ impl UserWorkspaces {
             .unwrap_or(FeatureFlag::SoloUserByok.is_enabled())
     }
 
-    /// Whether the current workspace's managed BYOK/BYOE policy allows members
-    /// to use their own provider API keys. Users with no workspace, or
-    /// workspaces without the managed BYOK/BYOE policy, have no team-level
-    /// restriction, so this returns true and the normal BYO entitlement applies.
-    pub fn are_member_byo_keys_allowed(&self) -> bool {
-        self.current_workspace().is_none_or(|workspace| {
-            !workspace.billing_metadata.is_managed_byok_byoe_enabled()
-                || workspace
-                    .settings
-                    .team_byo
-                    .as_ref()
-                    .is_some_and(|team_byo| {
-                        team_byo.first_party_enabled && team_byo.allow_user_keys
-                    })
-        })
-    }
     /// Whether custom inference endpoints are enabled for the current user.
     /// Anonymous or logged-out users are not allowed to use custom inference.
     /// Controlled by the BYO_ENDPOINT billing policy.
@@ -914,21 +936,99 @@ impl UserWorkspaces {
             .unwrap_or(true)
     }
 
-    /// Whether the current workspace's managed BYOK/BYOE policy allows members
-    /// to use their own custom endpoints. Users with no workspace, or
-    /// workspaces without the managed BYOK/BYOE policy, have no team-level
-    /// restriction, so this returns true and the normal BYO entitlement applies.
-    pub fn are_member_byo_endpoints_allowed(&self) -> bool {
-        self.current_workspace().is_none_or(|workspace| {
-            !workspace.billing_metadata.is_managed_byok_byoe_enabled()
-                || workspace
-                    .settings
-                    .team_byo
-                    .as_ref()
-                    .is_some_and(|team_byo| {
-                        team_byo.endpoints_enabled && team_byo.allow_user_endpoints
-                    })
-        })
+    /// Whether the current workspace's plan manages BYOK/BYOE centrally.
+    ///
+    /// Billing metadata is workspace-owned, so this is a plan entitlement and stays
+    /// workspace-level no matter which team a window has selected. It is what turns the
+    /// team-scoped `team_byo` policy on: a plan that does not manage credentials centrally has
+    /// no `team_byo` policy to enforce, and members fall back to the plan's own BYO
+    /// entitlement ([`Self::is_byo_api_key_enabled`] / [`Self::is_custom_inference_enabled`]).
+    pub(crate) fn is_managed_byok_byoe_enabled(&self) -> bool {
+        self.current_workspace_billing_metadata()
+            .is_some_and(|billing| billing.is_managed_byok_byoe_enabled())
+    }
+
+    /// Whether `scope`'s team allows its members to use their own provider API keys.
+    ///
+    /// This is the policy half of member BYO keys: an admin restricting which credentials the
+    /// team's members may use. The entitlement half -- whether the plan permits BYO at all --
+    /// is [`Self::is_byo_api_key_enabled`], and stays workspace-level. Both must hold before a
+    /// member key is used.
+    ///
+    /// See [`Self::team_byo_for_scope`] for what a scope with no team reads.
+    pub(crate) fn are_member_byo_keys_allowed<S: TeamScope + ?Sized>(&self, scope: &S) -> bool {
+        !self.is_managed_byok_byoe_enabled()
+            || self
+                .team_byo_for_scope(scope)
+                .is_some_and(|team_byo| team_byo.first_party_enabled && team_byo.allow_user_keys)
+    }
+
+    /// [`Self::are_member_byo_keys_allowed`] for member-configured custom endpoints. Its
+    /// entitlement half is [`Self::is_custom_inference_enabled`].
+    pub(crate) fn are_member_byo_endpoints_allowed<S: TeamScope + ?Sized>(
+        &self,
+        scope: &S,
+    ) -> bool {
+        !self.is_managed_byok_byoe_enabled()
+            || self
+                .team_byo_for_scope(scope)
+                .is_some_and(|team_byo| team_byo.endpoints_enabled && team_byo.allow_user_endpoints)
+    }
+
+    /// Whether a first-party key for `provider` has been configured for `scope`.
+    pub(crate) fn has_team_first_party_key<S: TeamScope + ?Sized>(
+        &self,
+        scope: &S,
+        provider: LLMProvider,
+    ) -> bool {
+        self.is_managed_byok_byoe_enabled()
+            && self.team_byo_for_scope(scope).is_some_and(|team_byo| {
+                team_byo.first_party_enabled
+                    && team_byo
+                        .first_party_keys
+                        .iter()
+                        .any(|key| key.provider == provider)
+            })
+    }
+
+    /// [`Self::are_member_byo_keys_allowed`] with no scope to give it: reads *some*
+    /// arbitrarily-chosen team's `team_byo` rather than the requesting window's own, which is
+    /// wrong for any user who belongs to more than one team. Still correct for a user who
+    /// belongs to no team at all -- see [`Self::team_byo_for_scope`]'s `None` arm, which this
+    /// goes through so both getters agree on that case.
+    ///
+    /// `pub` only for its remaining callers outside this crate
+    /// (`warp_tui::api_keys_menu::TuiApiKeysMenuModel::start_grok_oauth`) and the ones in
+    /// `app::ai::llms` that resolve model-catalog info with no view or window in hand. Do not
+    /// add a call site: #15461 owns migrating the ones that can be scoped and removing this.
+    pub fn are_member_byo_keys_allowed_for_arbitrary_team(&self) -> bool {
+        self.are_member_byo_keys_allowed(&TeamContext { team_uid: None })
+    }
+
+    /// [`Self::are_member_byo_keys_allowed_for_arbitrary_team`] for member-configured custom
+    /// endpoints. Same remaining callers, same disposition: `app::ai::llms` only.
+    pub fn are_member_byo_endpoints_allowed_for_arbitrary_team(&self) -> bool {
+        self.are_member_byo_endpoints_allowed(&TeamContext { team_uid: None })
+    }
+
+    /// The `team_byo` policy that governs `scope`.
+    ///
+    /// A scope that names a team reads that team's policy and only that team's: an unresolvable
+    /// team yields `None`, never another team's policy. A scope with **no** team follows
+    /// [`TeamScope`]'s contract on `current_workspace().settings`: it is the user's own data,
+    /// and the correct read, only when the user belongs to no team at all. A user who belongs
+    /// to any team must not inherit it here, since it is really just one arbitrarily-chosen
+    /// team's effective `team_byo` once any team exists.
+    fn team_byo_for_scope<S: TeamScope + ?Sized>(&self, scope: &S) -> Option<&TeamByoSettings> {
+        match scope.team_uid() {
+            Some(_) => self
+                .team_from_scope(scope)
+                .and_then(|team| team.settings.team_byo.as_ref()),
+            None if self.has_teams() => None,
+            None => self
+                .current_workspace()
+                .and_then(|workspace| workspace.settings.team_byo.as_ref()),
+        }
     }
 
     pub fn aws_bedrock_host_settings(&self) -> Option<&super::workspace::LlmHostSettings> {
