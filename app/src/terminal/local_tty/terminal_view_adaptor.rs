@@ -70,6 +70,8 @@ use crate::terminal::view::{ConversationRestorationInNewPaneType, Event as Termi
 use crate::terminal::writeable_pty::terminal_manager_util::wire_up_remote_server_controller_with_view;
 use crate::terminal::{TerminalManager as TerminalManagerTrait, TerminalModel, TerminalView};
 use crate::view_components::ToastFlavor;
+#[cfg(not(any(test, feature = "integration_tests")))]
+use crate::workspaces::user_workspaces::TeamScope;
 use crate::workspaces::user_workspaces::UserWorkspaces;
 
 const ACL_UPDATE_FAILURE_RESPONSE: &str = "Something went wrong. Please try again.";
