@@ -125,8 +125,9 @@ fn provider_key_controls_key_connected_callout() {
         });
         let credential_icons = model_credential_icon_resolver(surface.downgrade());
         let mut llm = app.read(|ctx| {
+            let scope = DefaultTeamScope::resolve(ctx);
             LLMPreferences::as_ref(ctx)
-                .get_active_base_model(ctx, None)
+                .get_active_base_model(&scope, ctx, None)
                 .clone()
         });
         llm.provider = LLMProvider::OpenAI;
