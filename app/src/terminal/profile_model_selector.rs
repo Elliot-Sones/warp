@@ -1731,19 +1731,29 @@ impl ProfileModelSelector {
                 .is_agent_in_control_or_tagged_in();
         drop(terminal_model);
 
-        let scope = ResolvedTeamScope::from_scope(
-            &UserWorkspaces::as_ref(app).team_context_or_teamless(&self.view_handle, app),
-        );
         let model_display_name = if self.is_third_party_harness(app) {
             self.harness_model_display_name(app)
-        } else if is_lrc {
-            llm_preferences
-                .get_active_cli_agent_model(&scope, app, Some(self.terminal_view_id))
-                .menu_display_name()
         } else {
-            llm_preferences
-                .get_active_base_model(&scope, app, Some(self.terminal_view_id))
-                .menu_display_name()
+            match UserWorkspaces::as_ref(app).team_context(&self.view_handle, app) {
+                Some(scope) if is_lrc => llm_preferences
+                    .get_active_cli_agent_model(&scope, app, Some(self.terminal_view_id))
+                    .menu_display_name(),
+                Some(scope) => llm_preferences
+                    .get_active_base_model(&scope, app, Some(self.terminal_view_id))
+                    .menu_display_name(),
+                // This view's window isn't resolved yet; render as teamless, matching the
+                // same reading a genuinely teamless user would get from this check.
+                None if is_lrc => llm_preferences
+                    .get_active_cli_agent_model_for_team_uid(
+                        None,
+                        app,
+                        Some(self.terminal_view_id),
+                    )
+                    .menu_display_name(),
+                None => llm_preferences
+                    .get_active_base_model_for_team_uid(None, app, Some(self.terminal_view_id))
+                    .menu_display_name(),
+            }
         };
 
         let text_color = if self.is_blurred {

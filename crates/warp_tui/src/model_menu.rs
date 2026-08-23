@@ -11,6 +11,7 @@ use warp::tui_export::{
 use warp_editor::model::CoreEditorModel;
 use warpui_core::{
     AppContext, Entity, EntityId, ModelContext, ModelHandle, SingletonEntity, WeakViewHandle,
+    WindowId,
 };
 
 use crate::inline_menu::{
@@ -47,6 +48,15 @@ fn model_credential_icon_resolver<T: Entity>(
     })
 }
 
+/// Resolves the terminal surface's current window, scoped to the `WeakViewHandle` captured
+/// when the resolver was built (see [`model_credential_icon_resolver`]). Boxed for the same
+/// type-erasure reason as [`ModelCredentialIconResolver`].
+type WindowIdResolver = Box<dyn Fn(&AppContext) -> Option<WindowId>>;
+
+fn window_id_resolver<T: Entity>(view: WeakViewHandle<T>) -> WindowIdResolver {
+    Box::new(move |app| view.window_id(app))
+}
+
 #[derive(Debug, Clone)]
 struct TuiModelMenuRow {
     id: LLMId,
@@ -76,6 +86,9 @@ pub(crate) struct TuiModelMenuModel {
     /// Scopes the credential/host icon reads in [`model_menu_row`] to the terminal surface's
     /// window, per [`model_credential_icon_resolver`].
     credential_icons: ModelCredentialIconResolver,
+    /// Resolves the terminal surface's window for the catalog reads in [`Self::refresh_rows`],
+    /// per [`window_id_resolver`].
+    window_id: WindowIdResolver,
     state: TuiModelMenuState,
 }
 
@@ -126,6 +139,7 @@ impl TuiModelMenuModel {
             input_editor,
             suggestions_mode,
             terminal_view_id,
+            window_id: window_id_resolver(terminal_surface.clone()),
             credential_icons: model_credential_icon_resolver(terminal_surface),
             state: TuiModelMenuState::Closed,
         }
@@ -159,7 +173,9 @@ impl TuiModelMenuModel {
             input_editor,
             suggestions_mode,
             terminal_view_id: EntityId::new(),
-            // Nothing here exercises `model_menu_row`, which is the resolver's only caller.
+            // Nothing here exercises `refresh_rows` or `model_menu_row`, the resolvers' only
+            // callers.
+            window_id: Box::new(|_| None),
             credential_icons: Box::new(|_, _| ModelCredentialIcons {
                 is_using_bedrock: false,
                 is_using_gemini_enterprise: false,
@@ -289,8 +305,13 @@ impl TuiModelMenuModel {
         if !self.is_open(ctx) {
             return;
         }
+        // The terminal surface's window is gone (e.g. the pane closed while the menu was
+        // open); nothing to refresh against.
+        let Some(window_id) = (self.window_id)(ctx) else {
+            return;
+        };
         let query = input_text(&self.input_editor, ctx);
-        let scope = DefaultTeamScope::resolve(ctx);
+        let scope = UserWorkspaces::as_ref(ctx).team_context_for_window(window_id);
         let preferences = LLMPreferences::as_ref(ctx);
         let active_id = preferences
             .get_active_base_model(&scope, ctx, Some(self.terminal_view_id))

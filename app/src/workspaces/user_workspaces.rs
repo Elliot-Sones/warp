@@ -585,24 +585,9 @@ impl UserWorkspaces {
             .and_then(|team_uid| self.team_from_uid(team_uid))
     }
 
-    /// [`Self::team_context`], defaulting to the resolved-teamless scope when `view`'s window
-    /// team is not yet known (an unmounted view, or a window whose workspaces-metadata
-    /// response hasn't landed yet -- see [`TeamContext`]'s doc on why "unknown" isn't
-    /// "teamless"). A catalog read needs some answer to render immediately; defaulting to
-    /// teamless never substitutes another team's data, it only withholds a not-yet-confirmed
-    /// one until the real answer arrives and the view re-renders.
-    pub(crate) fn team_context_or_teamless<'a, T: Entity>(
-        &'a self,
-        view: &WeakViewHandle<T>,
-        app: &AppContext,
-    ) -> TeamContext<'a> {
-        self.team_context(view, app)
-            .unwrap_or(TeamContext { team_uid: None })
-    }
-
-    /// [`Self::team_context_or_teamless`] for callers that already have a `WindowId` (e.g. a
-    /// non-view data source keyed by window) rather than a `WeakViewHandle`, so they don't need
-    /// to mint or thread one just to resolve a scope.
+    /// [`Self::team_context`] for callers that already have a `WindowId` (e.g. a non-view data
+    /// source keyed by window) rather than a `WeakViewHandle`, so they don't need to mint or
+    /// thread one just to resolve a scope.
     pub fn team_context_for_window(&self, window_id: WindowId) -> TeamContext<'_> {
         let team_uid = self
             .team_uid_for_window(window_id)

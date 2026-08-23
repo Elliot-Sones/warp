@@ -1057,6 +1057,36 @@ impl LLMPreferences {
         self.get_preferred_base_model(scope, app, terminal_view_id)
     }
 
+    /// [`Self::get_active_base_model`] for a caller with a raw team uid already in hand rather
+    /// than a live [`TeamScope`] -- e.g. a render function that resolved a view's window to
+    /// `None` for this read and wants the explicitly-teamless answer for it, not a minted
+    /// scope. Duplicates [`Self::get_preferred_base_model`]'s body instead of routing through
+    /// it so this never becomes a second way to reach the scope-taking getters above.
+    pub fn get_active_base_model_for_team_uid(
+        &self,
+        team_uid: Option<ServerId>,
+        app: &AppContext,
+        terminal_view_id: Option<EntityId>,
+    ) -> &LLMInfo {
+        let models_by_feature = self.models_by_feature_for_team_uid(team_uid);
+        if let Some(terminal_view_id) = terminal_view_id {
+            let raw_override = self.base_llm_for_terminal_view.get(&terminal_view_id);
+            if let Some(llm_id) = raw_override
+                && let Some(llm_info) =
+                    self.model_info_for_id(&models_by_feature.agent_mode, llm_id, app)
+            {
+                return llm_info;
+            }
+        }
+        let profile = AIExecutionProfilesModel::as_ref(app).active_profile(terminal_view_id, app);
+        profile
+            .data()
+            .base_model
+            .clone()
+            .and_then(|id| self.model_info_for_id(&models_by_feature.agent_mode, &id, app))
+            .unwrap_or_else(|| self.fallback_llm_info(&models_by_feature.agent_mode, app))
+    }
+
     /// Returns `LLMInfo` for the currently selected LLM to be used for Agent Mode.
     fn get_preferred_base_model<'a>(
         &'a self,
@@ -1086,8 +1116,20 @@ impl LLMPreferences {
         app: &'a AppContext,
         terminal_view_id: Option<EntityId>,
     ) -> &'a LLMInfo {
+        self.get_active_profile_base_model_for_team_uid(scope.team_uid(), app, terminal_view_id)
+    }
+
+    /// [`Self::get_active_profile_base_model`] for a caller with a raw team uid already in
+    /// hand rather than a live [`TeamScope`]. See
+    /// [`Self::get_base_llm_choices_for_agent_mode_for_team_uid`] for why this exists.
+    pub fn get_active_profile_base_model_for_team_uid(
+        &self,
+        team_uid: Option<ServerId>,
+        app: &AppContext,
+        terminal_view_id: Option<EntityId>,
+    ) -> &LLMInfo {
         let profile = AIExecutionProfilesModel::as_ref(app).active_profile(terminal_view_id, app);
-        let models_by_feature = self.models_by_feature_for_scope(scope);
+        let models_by_feature = self.models_by_feature_for_team_uid(team_uid);
 
         profile
             .data()
@@ -1266,9 +1308,22 @@ impl LLMPreferences {
         app: &'a AppContext,
         terminal_view_id: Option<EntityId>,
     ) -> &'a LLMInfo {
+        self.get_active_cli_agent_model_for_team_uid(scope.team_uid(), app, terminal_view_id)
+    }
+
+    /// [`Self::get_active_cli_agent_model`] for a caller with a raw team uid already in hand
+    /// rather than a live [`TeamScope`] -- e.g. a render function that resolved a view's
+    /// window to `None` for this read and wants the explicitly-teamless answer for it, not a
+    /// minted scope.
+    pub fn get_active_cli_agent_model_for_team_uid(
+        &self,
+        team_uid: Option<ServerId>,
+        app: &AppContext,
+        terminal_view_id: Option<EntityId>,
+    ) -> &LLMInfo {
         let profile = AIExecutionProfilesModel::as_ref(app).active_profile(terminal_view_id, app);
 
-        let available = self.get_cli_agent_available(scope.team_uid());
+        let available = self.get_cli_agent_available(team_uid);
         profile
             .data()
             .cli_agent_model
@@ -1289,6 +1344,17 @@ impl LLMPreferences {
         app: &AppContext,
     ) -> &LLMInfo {
         self.fallback_llm_info(self.get_cli_agent_available(scope.team_uid()), app)
+    }
+
+    /// [`Self::get_default_cli_agent_model`] for a caller with no window at all to mint a
+    /// [`TeamScope`] from. See [`Self::get_base_llm_choices_for_agent_mode_for_team_uid`] for
+    /// why this exists.
+    pub fn get_default_cli_agent_model_for_team_uid(
+        &self,
+        team_uid: Option<ServerId>,
+        app: &AppContext,
+    ) -> &LLMInfo {
+        self.fallback_llm_info(self.get_cli_agent_available(team_uid), app)
     }
 
     /// Helper to get the AvailableLLMs for cli_agent, falling back to agent_mode. Takes a raw
@@ -1341,6 +1407,20 @@ impl LLMPreferences {
         app: &AppContext,
     ) -> &LLMInfo {
         let available = self.get_computer_use_available(scope.team_uid());
+        available
+            .usable_default_llm_info(app)
+            .unwrap_or_else(|| available.default_llm_info())
+    }
+
+    /// [`Self::get_default_computer_use_model`] for a caller with no window at all to mint a
+    /// [`TeamScope`] from. See [`Self::get_base_llm_choices_for_agent_mode_for_team_uid`] for
+    /// why this exists.
+    pub fn get_default_computer_use_model_for_team_uid(
+        &self,
+        team_uid: Option<ServerId>,
+        app: &AppContext,
+    ) -> &LLMInfo {
+        let available = self.get_computer_use_available(team_uid);
         available
             .usable_default_llm_info(app)
             .unwrap_or_else(|| available.default_llm_info())
@@ -1712,6 +1792,17 @@ impl LLMPreferences {
         self.fallback_llm_info(&self.models_by_feature_for_scope(scope).agent_mode, app)
     }
 
+    /// [`Self::get_default_base_model`] for a caller with no window at all to mint a
+    /// [`TeamScope`] from. See [`Self::get_base_llm_choices_for_agent_mode_for_team_uid`] for
+    /// why this exists.
+    pub fn get_default_base_model_for_team_uid(
+        &self,
+        team_uid: Option<ServerId>,
+        app: &AppContext,
+    ) -> &LLMInfo {
+        self.fallback_llm_info(&self.models_by_feature_for_team_uid(team_uid).agent_mode, app)
+    }
+
     /// Returns the effective default coding model as a fallback
     /// (disable-aware, see [`Self::fallback_llm_info`]).
     pub fn get_default_coding_model(
@@ -1778,8 +1869,26 @@ impl LLMPreferences {
         terminal_view_id: EntityId,
         ctx: &mut ModelContext<Self>,
     ) {
+        self.update_preferred_agent_mode_llm_for_team_uid(
+            scope.team_uid(),
+            preferred_llm_id,
+            terminal_view_id,
+            ctx,
+        )
+    }
+
+    /// [`Self::update_preferred_agent_mode_llm`] for a caller with a raw team uid already in
+    /// hand rather than a live [`TeamScope`]. See
+    /// [`Self::get_base_llm_choices_for_agent_mode_for_team_uid`] for why this exists.
+    pub fn update_preferred_agent_mode_llm_for_team_uid(
+        &mut self,
+        team_uid: Option<ServerId>,
+        preferred_llm_id: &LLMId,
+        terminal_view_id: EntityId,
+        ctx: &mut ModelContext<Self>,
+    ) {
         let profile_default_model_id = self
-            .get_active_profile_base_model(scope, ctx, Some(terminal_view_id))
+            .get_active_profile_base_model_for_team_uid(team_uid, ctx, Some(terminal_view_id))
             .id
             .clone();
 
