@@ -1744,11 +1744,7 @@ impl ProfileModelSelector {
                 // This view's window isn't resolved yet; render as teamless, matching the
                 // same reading a genuinely teamless user would get from this check.
                 None if is_lrc => llm_preferences
-                    .get_active_cli_agent_model_for_team_uid(
-                        None,
-                        app,
-                        Some(self.terminal_view_id),
-                    )
+                    .get_active_cli_agent_model_for_team_uid(None, app, Some(self.terminal_view_id))
                     .menu_display_name(),
                 None => llm_preferences
                     .get_active_base_model_for_team_uid(None, app, Some(self.terminal_view_id))

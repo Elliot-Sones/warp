@@ -44,9 +44,8 @@ use crate::server::server_api::ServerApiProvider;
 use crate::server::server_api::ai::{
     AgentConfigSnapshot, AmbientAgentTaskState, AttachmentInput, SpawnAgentRequest,
 };
-use crate::terminal::CLIAgent;
-use crate::terminal::TerminalView;
 use crate::terminal::view::ambient_agent::{SetupCommandGroupId, SetupCommandState};
+use crate::terminal::{CLIAgent, TerminalView};
 use crate::workspaces::user_workspaces::{TeamScope, UserWorkspaces};
 
 /// Tracks progress timestamps for each step during ambient agent spawning.
@@ -280,9 +279,11 @@ impl AmbientAgentViewModel {
     /// attached to one (e.g. torn down) or that window has no team. Feeds the raw-uid catalog
     /// accessors directly rather than minting a `TeamScope` for this pane.
     fn team_uid(&self, app: &AppContext) -> Option<ServerId> {
-        self.terminal_view
-            .window_id(app)
-            .and_then(|window_id| UserWorkspaces::as_ref(app).team_context_for_window(window_id).team_uid())
+        self.terminal_view.window_id(app).and_then(|window_id| {
+            UserWorkspaces::as_ref(app)
+                .team_context_for_window(window_id)
+                .team_uid()
+        })
     }
 
     /// The terminal view this model belongs to. Used by the handoff open path
@@ -1039,7 +1040,11 @@ impl AmbientAgentViewModel {
         let oz_model = (selected_harness == Harness::Oz).then(|| {
             let prefs = LLMPreferences::as_ref(ctx);
             let active_id = &prefs
-                .get_active_base_model_for_team_uid(self.team_uid(ctx), ctx, Some(self.terminal_view_id))
+                .get_active_base_model_for_team_uid(
+                    self.team_uid(ctx),
+                    ctx,
+                    Some(self.terminal_view_id),
+                )
                 .id;
             prefs.cloud_runnable_oz_model_id_or_fallback(active_id)
         });

@@ -224,7 +224,9 @@ impl BlocklistAIContextModel {
                     .as_ref()
                     .and_then(|resolve_window_id| resolve_window_id(ctx))
                     .and_then(|window_id| {
-                        UserWorkspaces::as_ref(ctx).team_context_for_window(window_id).team_uid()
+                        UserWorkspaces::as_ref(ctx)
+                            .team_context_for_window(window_id)
+                            .team_uid()
                     });
                 let vision_supported = llm_prefs.vision_supported_for_team_uid(
                     team_uid,

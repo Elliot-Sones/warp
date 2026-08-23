@@ -1800,7 +1800,10 @@ impl LLMPreferences {
         team_uid: Option<ServerId>,
         app: &AppContext,
     ) -> &LLMInfo {
-        self.fallback_llm_info(&self.models_by_feature_for_team_uid(team_uid).agent_mode, app)
+        self.fallback_llm_info(
+            &self.models_by_feature_for_team_uid(team_uid).agent_mode,
+            app,
+        )
     }
 
     /// Returns the effective default coding model as a fallback

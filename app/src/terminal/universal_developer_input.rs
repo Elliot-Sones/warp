@@ -789,9 +789,11 @@ impl UniversalDeveloperInputButtonBar {
     /// or that window has no team. Feeds [`calculate_profile_model_selector_threshold`]'s
     /// raw-uid catalog read rather than minting a `TeamScope` for this render.
     fn team_uid(&self, app: &AppContext) -> Option<ServerId> {
-        self.view_handle
-            .window_id(app)
-            .and_then(|window_id| UserWorkspaces::as_ref(app).team_context_for_window(window_id).team_uid())
+        self.view_handle.window_id(app).and_then(|window_id| {
+            UserWorkspaces::as_ref(app)
+                .team_context_for_window(window_id)
+                .team_uid()
+        })
     }
 }
 
