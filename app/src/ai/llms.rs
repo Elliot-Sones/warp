@@ -865,26 +865,6 @@ struct TeamModelState {
     agent_mode_models_unavailable: bool,
 }
 
-/// A team scope for code with no window at all -- CLI commands, integration-test harness
-/// assertions -- that has nothing to mint a real [`TeamContext`](crate::workspaces::user_workspaces::TeamContext)
-/// from. Resolves the account's inherited/default team the same way existing headless call
-/// sites already do (e.g. `connected_self_hosted_workers.rs`'s
-/// `UserWorkspaces::inherited_or_default_team_uid`), rather than reading across every team or
-/// inventing a new resolution path. Never used by a caller that has a real view or window.
-pub struct DefaultTeamScope(Option<ServerId>);
-
-impl DefaultTeamScope {
-    pub fn resolve(app: &AppContext) -> Self {
-        Self(UserWorkspaces::as_ref(app).inherited_or_default_team_uid(None))
-    }
-}
-
-impl TeamScope for DefaultTeamScope {
-    fn team_uid(&self) -> Option<ServerId> {
-        self.0
-    }
-}
-
 /// A team scope already resolved from a real [`TeamScope`], carried as a plain `Copy` value
 /// instead of a live borrow. `TeamContext<'a>` borrows the singleton that resolved it, which
 /// can't coexist with a later mutable borrow of that same context in the same scope (e.g.

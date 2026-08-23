@@ -23,14 +23,14 @@ use warp::tui_export::{
     AIBlockModel, AIBlockOutputStatus, AIConversationAutoexecuteMode, AIConversationId,
     AIRequestType, AgentViewEntryOrigin, AskUserQuestionItem, AskUserQuestionOption,
     AskUserQuestionType, BlockPadding, BlocklistAIHistoryEvent, BlocklistAIHistoryModel,
-    ConversationStatus, ConversationUsageTotals, DefaultTeamScope, Harness,
-    InputTypeAutoDetectionSource, LLMId, LLMPreferences, LinkedWorkflowData,
-    LongRunningCommandControlState, MessageId, OutputStatusUpdateCallback, ParsedSlashCommandInput,
-    PtyIntent, PtyIntentEvent, ServerOutputId, Session, Shared, SizeInfo, SizeUpdate,
-    SlashCommandDataSource as _, SlashCommandKind, TaskId, TranscriptScope, TuiMcpAction,
-    TuiMcpServerId, TuiOnboardingMarker, TuiOnboardingMarkers, TuiUpArrowHistoryItemKind,
-    UserTakeOverReason, UserWorkspaces, WarpConfig, WarpConfigUpdateEvent,
-    export_conversation_markdown, forkable_tui_conversation_for_test, queue_tui_permission_action,
+    ConversationStatus, ConversationUsageTotals, Harness, InputTypeAutoDetectionSource, LLMId,
+    LLMPreferences, LinkedWorkflowData, LongRunningCommandControlState, MessageId,
+    OutputStatusUpdateCallback, ParsedSlashCommandInput, PtyIntent, PtyIntentEvent, ServerId,
+    ServerOutputId, Session, Shared, SizeInfo, SizeUpdate, SlashCommandDataSource as _,
+    SlashCommandKind, TaskId, TeamScope, TranscriptScope, TuiMcpAction, TuiMcpServerId,
+    TuiOnboardingMarker, TuiOnboardingMarkers, TuiUpArrowHistoryItemKind, UserTakeOverReason,
+    UserWorkspaces, WarpConfig, WarpConfigUpdateEvent, export_conversation_markdown,
+    forkable_tui_conversation_for_test, queue_tui_permission_action,
     register_tui_session_view_test_singletons, set_tui_default_team_admin_for_test,
     set_tui_workspace_teams_for_test, slash_commands,
 };
@@ -127,6 +127,16 @@ use crate::zero_state_animation::{
 struct FocusTestFixture {
     window_id: warpui_core::WindowId,
     sessions: ModelHandle<TuiSessions>,
+}
+
+/// A teamless scope for tests whose window has no team registered, for the handful of catalog
+/// call sites here that still take a live [`TeamScope`] rather than a raw team uid.
+struct TeamlessTestScope;
+
+impl TeamScope for TeamlessTestScope {
+    fn team_uid(&self) -> Option<ServerId> {
+        None
+    }
 }
 
 #[test]
@@ -1660,7 +1670,7 @@ fn accepted_model_only_changes_the_current_session() {
     App::test((), |mut app| async move {
         let fixture = focus_test_fixture(&mut app);
         LLMPreferences::handle(&app).update(&mut app, |preferences, ctx| {
-            let scope = DefaultTeamScope::resolve(ctx);
+            let scope = TeamlessTestScope;
             let mut alternate = preferences.get_default_base_model(&scope, ctx).clone();
             alternate.id = "tui-session-override".into();
             alternate.display_name = "TUI session override".to_owned();
@@ -1669,7 +1679,7 @@ fn accepted_model_only_changes_the_current_session() {
         let (first_view, _) = add_focus_test_session(&mut app, &fixture, true);
         let (second_view, _) = add_focus_test_session(&mut app, &fixture, false);
         let (profile_default_id, alternate_id) = app.read(|ctx| {
-            let scope = DefaultTeamScope::resolve(ctx);
+            let scope = TeamlessTestScope;
             let preferences = LLMPreferences::as_ref(ctx);
             let profile_default_id = preferences
                 .get_active_profile_base_model(&scope, ctx, None)
@@ -1689,7 +1699,7 @@ fn accepted_model_only_changes_the_current_session() {
         });
 
         app.read(|ctx| {
-            let scope = DefaultTeamScope::resolve(ctx);
+            let scope = TeamlessTestScope;
             let preferences = LLMPreferences::as_ref(ctx);
             let first_surface_id = first_view.as_ref(ctx).terminal_surface_id;
             let second_surface_id = second_view.as_ref(ctx).terminal_surface_id;
@@ -1725,7 +1735,7 @@ fn model_menu_labels_the_profile_default_model() {
         });
 
         view.read(&app, |view, ctx| {
-            let scope = DefaultTeamScope::resolve(ctx);
+            let scope = TeamlessTestScope;
             let default_name = LLMPreferences::as_ref(ctx)
                 .get_active_profile_base_model(&scope, ctx, Some(view.terminal_surface_id))
                 .display_name
@@ -2651,7 +2661,7 @@ fn footer_model_label_is_a_bounded_click_target() {
         });
 
         let model_name = view.read(&app, |view, ctx| {
-            let scope = DefaultTeamScope::resolve(ctx);
+            let scope = TeamlessTestScope;
             LLMPreferences::as_ref(ctx)
                 .get_active_base_model(&scope, ctx, Some(view.terminal_surface_id))
                 .display_name

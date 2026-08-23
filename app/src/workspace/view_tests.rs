@@ -681,7 +681,7 @@ fn test_tools_panel_does_not_suppress_vertical_tab_bar_traffic_light_padding() {
 fn copy_model_and_profile_preserves_explicit_model_over_source_profile_default() {
     use warpui::EntityId;
 
-    use crate::ai::llms::{AvailableLLMs, DefaultTeamScope, LLMId, LLMInfo, ModelsByFeature};
+    use crate::ai::llms::{AvailableLLMs, LLMId, LLMInfo, ModelsByFeature, TeamlessScopeForTest};
 
     App::test((), |mut app| async move {
         initialize_app(&mut app);
@@ -722,7 +722,7 @@ fn copy_model_and_profile_preserves_explicit_model_over_source_profile_default()
             });
 
             // Source's explicit selection = M (differs from its profile default D).
-            let scope = DefaultTeamScope::resolve(ctx);
+            let scope = TeamlessScopeForTest;
             LLMPreferences::handle(ctx).update(ctx, |prefs, ctx| {
                 prefs.update_preferred_agent_mode_llm(&scope, &m, source_id, ctx);
             });
@@ -730,7 +730,7 @@ fn copy_model_and_profile_preserves_explicit_model_over_source_profile_default()
 
         // Preconditions: source resolves to M; destination's current default is M.
         app.update(|ctx| {
-            let scope = DefaultTeamScope::resolve(ctx);
+            let scope = TeamlessScopeForTest;
             let prefs = LLMPreferences::as_ref(ctx);
             assert_eq!(
                 prefs.get_active_base_model(&scope, ctx, Some(source_id)).id,
@@ -750,7 +750,7 @@ fn copy_model_and_profile_preserves_explicit_model_over_source_profile_default()
         });
 
         app.update(|ctx| {
-            let scope = DefaultTeamScope::resolve(ctx);
+            let scope = TeamlessScopeForTest;
             assert_eq!(
                 LLMPreferences::as_ref(ctx)
                     .get_active_base_model(&scope, ctx, Some(new_id))

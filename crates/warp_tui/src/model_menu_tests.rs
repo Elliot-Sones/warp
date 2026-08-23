@@ -3,9 +3,7 @@ use std::rc::Rc;
 
 use ai::LLMProvider;
 use ai::api_keys::ApiKeyManager;
-use warp::tui_export::{
-    DefaultTeamScope, UserWorkspaces, register_tui_session_view_test_singletons,
-};
+use warp::tui_export::{UserWorkspaces, register_tui_session_view_test_singletons};
 use warp_core::features::FeatureFlag;
 use warpui::SingletonEntity as _;
 use warpui_core::elements::tui::{TuiElement, TuiText};
@@ -126,10 +124,11 @@ fn provider_key_controls_key_connected_callout() {
             user_workspaces.register_window(window_id, None, ctx);
         });
         let credential_icons = model_credential_icon_resolver(surface.downgrade());
+        // No team is registered for this test window, so the teamless read (`None`) matches
+        // what the resolver above sees for it.
         let mut llm = app.read(|ctx| {
-            let scope = DefaultTeamScope::resolve(ctx);
             LLMPreferences::as_ref(ctx)
-                .get_active_base_model(&scope, ctx, None)
+                .get_active_base_model_for_team_uid(None, ctx, None)
                 .clone()
         });
         llm.provider = LLMProvider::OpenAI;

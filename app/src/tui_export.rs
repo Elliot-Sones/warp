@@ -139,7 +139,7 @@ pub use crate::ai::harness_availability::{
     HarnessAvailabilityModel, HarnessModelInfo,
 };
 pub use crate::ai::llms::{
-    DefaultTeamScope, LLMId, LLMInfo, LLMPreferences, LLMPreferencesEvent, ResolvedTeamScope,
+    LLMId, LLMInfo, LLMPreferences, LLMPreferencesEvent, ResolvedTeamScope,
     should_show_bedrock_icon_for_model,
     should_show_gemini_enterprise_agent_platform_icon_for_model, should_show_key_icon_for_model,
 };
