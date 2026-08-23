@@ -3548,6 +3548,8 @@ impl Workspace {
         ws.sync_panel_positions_from_config(ctx);
         ws.sync_window_button_visibility(ctx);
         ws.update_titlebar_height(ctx);
+        #[cfg(not(any(test, feature = "integration_tests")))]
+        ws.tick_tokrate(ctx);
         // Seed the settings pane with the initial settings-file error (if
         // any) read from `GlobalResourceHandles`. Subsequent updates are
         // pushed by `subscribe_to_settings_errors` and `dismiss_workspace_banner`.
@@ -3559,6 +3561,20 @@ impl Workspace {
         });
 
         ws
+    }
+
+    /// Vertical tabs read `~/.local/share/tokrate/current.json` on render.
+    /// Nothing else in Warp watches that file, so compact rows stay stale
+    /// until some other UI event. Poll every 2s while the workspace lives.
+    #[cfg(not(any(test, feature = "integration_tests")))]
+    fn tick_tokrate(&self, ctx: &mut ViewContext<Self>) {
+        ctx.spawn(
+            async { warpui::r#async::Timer::after(Duration::from_secs(2)).await },
+            |view, _, ctx| {
+                ctx.notify();
+                view.tick_tokrate(ctx);
+            },
+        );
     }
 
     #[cfg(any(test, feature = "integration_tests"))]

@@ -103,6 +103,21 @@ pub fn hint_from_command(cmd: Option<&str>) -> Option<&'static str> {
     }
 }
 
+pub fn hint_from_title(title: &str) -> Option<&'static str> {
+    let t = title.to_ascii_lowercase();
+    if t.contains("claude") {
+        Some("claude")
+    } else if t.contains("codex") {
+        Some("codex")
+    } else if t.contains("grok") {
+        Some("grok")
+    } else if t.contains("gemini") {
+        Some("gemini")
+    } else {
+        None
+    }
+}
+
 fn is_ssh(cmd: Option<&str>) -> bool {
     cmd.is_some_and(|c| {
         let bin = c.split_whitespace().next().unwrap_or("");
@@ -110,8 +125,25 @@ fn is_ssh(cmd: Option<&str>) -> bool {
     })
 }
 
+/// Expand a leading `~` using `home`, then strip a trailing slash.
+/// Warp compact tabs display `$HOME` as `~` via `user_friendly_path`.
+fn expand_user_path(cwd: &str, home: Option<&str>) -> String {
+    let trimmed = cwd.trim_end_matches('/');
+    let Some(home) = home.filter(|h| !h.is_empty()) else {
+        return trimmed.to_string();
+    };
+    let home = home.trim_end_matches('/');
+    if trimmed == "~" {
+        return home.to_string();
+    }
+    if let Some(rest) = trimmed.strip_prefix("~/") {
+        return format!("{home}/{rest}");
+    }
+    trimmed.to_string()
+}
+
 fn normalize_cwd(cwd: &str) -> String {
-    cwd.trim_end_matches('/').to_string()
+    expand_user_path(cwd, std::env::var("HOME").ok().as_deref())
 }
 
 fn cwd_matches(pane_cwd: &str, tab_cwd: &str) -> bool {
@@ -141,6 +173,25 @@ fn lookup_in(
         .filter(|p| p.agent == hint)
         .collect();
 
+    // Warp compact tabs often show `~` or a renamed title. If cwd did not
+    // join, a single pane for that agent is enough (two Claudes still
+    // require cwd). Prefer the live one when several exist.
+    if matches.is_empty() {
+        let live: Vec<&TokratePane> = panes
+            .iter()
+            .filter(|p| p.agent == hint && p.live)
+            .collect();
+        if live.len() == 1 {
+            matches = live;
+        } else {
+            let same_agent: Vec<&TokratePane> =
+                panes.iter().filter(|p| p.agent == hint).collect();
+            if same_agent.len() == 1 {
+                matches = same_agent;
+            }
+        }
+    }
+
     matches.sort_by(|a, b| {
         b.live
             .cmp(&a.live)
@@ -161,7 +212,7 @@ pub fn format_tok_per_min(n: f64) -> String {
     } else if v >= 1_000_000.0 {
         format!("{:.1}M/m", n / 1_000_000.0)
     } else if v >= 1_000.0 {
-        format!("{:.1}K/m", n / 1_000.0)
+        format!("{:.0}K/m", n / 1_000.0)
     } else {
         format!("{:.0}/m", n)
     }
@@ -207,7 +258,71 @@ mod tests {
 
     #[test]
     fn format_rate_uses_k_and_m() {
-        assert_eq!(format_tok_per_min(280_000.0), "280.0K/m");
+        assert_eq!(format_tok_per_min(280_000.0), "280K/m");
+        assert_eq!(format_tok_per_min(16_131.0), "16K/m");
         assert_eq!(format_tok_per_min(1_400_000.0), "1.4M/m");
+    }
+
+    #[test]
+    fn title_claude_code_is_claude() {
+        assert_eq!(hint_from_title("Claude Code"), Some("claude"));
+        assert_eq!(hint_from_title("* Claude Code"), Some("claude"));
+        assert_eq!(hint_from_title("zsh"), None);
+    }
+
+    #[test]
+    fn unique_live_agent_matches_when_cwd_differs() {
+        let panes = vec![
+            pane("claude", "/Users/e", true, 16_131.0),
+            pane("claude", "/other", false, 0.0),
+        ];
+        let hit = lookup_in(&panes, "/not/the/same", Some("claude"), None).unwrap();
+        assert!(hit.live);
+        assert!((hit.tok_per_min - 16_131.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn unique_idle_agent_matches_when_only_one_pane() {
+        let panes = vec![pane("claude", "/Users/e", false, 0.0)];
+        let hit = lookup_in(&panes, "~", Some("claude"), None).unwrap();
+        assert!(!hit.live);
+        assert_eq!(hit.agent, "claude");
+    }
+
+    #[test]
+    fn two_live_agents_do_not_guess_cwd() {
+        let panes = vec![
+            pane("claude", "/a", true, 1.0),
+            pane("claude", "/b", true, 2.0),
+        ];
+        assert!(lookup_in(&panes, "/c", Some("claude"), None).is_none());
+    }
+
+    #[test]
+    fn tilde_tab_cwd_matches_home_pane() {
+        assert_eq!(
+            expand_user_path("~", Some("/Users/e")),
+            "/Users/e"
+        );
+        assert_eq!(
+            expand_user_path("~/proj", Some("/Users/e")),
+            "/Users/e/proj"
+        );
+        assert_eq!(
+            expand_user_path("/Users/e/proj", Some("/Users/e")),
+            "/Users/e/proj"
+        );
+    }
+
+    #[test]
+    fn lookup_expands_tilde_tab_cwd() {
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/Users/e".into());
+        let panes = vec![pane("claude", &home, true, 16_131.0)];
+        let hit = lookup_in(&panes, "~", Some("claude"), None).unwrap();
+        assert!(hit.live);
+        assert!((hit.tok_per_min - 16_131.0).abs() < 1.0);
+        let nested = format!("{home}/proj");
+        let panes = vec![pane("claude", &nested, true, 1.0)];
+        assert!(lookup_in(&panes, "~/proj", Some("claude"), None).is_some());
     }
 }

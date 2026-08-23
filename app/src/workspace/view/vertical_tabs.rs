@@ -7262,13 +7262,48 @@ fn compact_tokrate_hit(props: &PaneProps<'_>, app: &AppContext) -> Option<tokrat
         return None;
     };
     let terminal_view = terminal_pane.terminal_view(app).as_ref(app);
-    let cwd = resolved_terminal_working_directory(terminal_view, app)?;
     let session = CLIAgentSessionsModel::as_ref(app).session(terminal_view.id());
-    let hint = session.and_then(|s| tokrate_overlay::hint_from_cli_agent(&s.agent));
+    // Prefer the absolute PWD. Display cwd is `~` for $HOME, which does not
+    // match tokrate's `/Users/...` paths unless we expand it later.
+    let cwd = terminal_view
+        .pwd()
+        .or_else(|| session.and_then(|s| s.session_context.cwd.clone()))
+        .or_else(|| resolved_terminal_working_directory(terminal_view, app))
+        .unwrap_or_default();
+    let running_cmd = {
+        let model = terminal_view.model.lock();
+        let cmd = model.block_list().active_block().command_to_string();
+        if cmd.trim().is_empty() {
+            None
+        } else {
+            Some(cmd)
+        }
+    };
+    let hint = session
+        .and_then(|s| tokrate_overlay::hint_from_cli_agent(&s.agent))
+        .or_else(|| tokrate_overlay::hint_from_title(props.displayed_title()))
+        .or_else(|| tokrate_overlay::hint_from_title(&terminal_view.terminal_title_from_shell()))
+        .or_else(|| tokrate_overlay::hint_from_command(running_cmd.as_deref()));
     let cmd = session
         .and_then(|s| s.custom_command_prefix.clone())
+        .or(running_cmd.clone())
         .or_else(|| terminal_view.last_completed_command_text());
-    tokrate_overlay::lookup(&cwd, hint, cmd.as_deref())
+    let warp_running =
+        session.is_some() || terminal_view.has_active_long_running_command();
+    match tokrate_overlay::lookup(&cwd, hint, cmd.as_deref()) {
+        Some(mut hit) => {
+            if warp_running {
+                hit.live = true;
+            }
+            Some(hit)
+        }
+        None if warp_running || hint.is_some() => Some(tokrate_overlay::TokrateHit {
+            live: warp_running,
+            tok_per_min: 0.0,
+            agent: hint.unwrap_or("agent").to_string(),
+        }),
+        None => None,
+    }
 }
 
 fn render_compact_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn Element> {
@@ -7472,18 +7507,16 @@ fn render_compact_pane_row(props: PaneProps<'_>, app: &AppContext) -> Box<dyn El
         .with_spacing(ICON_WITH_STATUS_GAP)
         .with_child(icon)
         .with_child(Shrinkable::new(1., text_col.finish()).finish());
-    if let Some(hit) = tok_hit.filter(|hit| hit.live && hit.tok_per_min > 0.0) {
-        let rate_color = match theme.accent() {
-            WarpThemeFill::Solid(c) => c,
-            _ => ColorU::white(),
-        };
+    if let Some(hit) = tok_hit.filter(|hit| hit.live) {
+        // Accent can be white/light on a light sidebar. Use the same green as
+        // the mock so 16K/m stays readable in both themes.
         content = content.with_child(
             Text::new_inline(
                 tokrate_overlay::format_tok_per_min(hit.tok_per_min),
                 font_family,
                 12.,
             )
-            .with_color(rate_color)
+            .with_color(theme.ui_green_color())
             .finish(),
         );
     }
