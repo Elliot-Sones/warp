@@ -852,6 +852,9 @@ impl TerminalManager<TerminalView> {
                     cli_agent_session,
                 };
 
+                let team_uid = UserWorkspaces::as_ref(ctx)
+                    .team_context_for_window(window_id)
+                    .team_uid();
                 let network = ctx.add_model(|ctx| {
                     Network::new(
                         model.clone(),
@@ -861,6 +864,7 @@ impl TerminalManager<TerminalView> {
                         selection,
                         input_replica_id,
                         terminal_view.id(),
+                        team_uid,
                         universal_developer_input_context,
                         lifetime,
                         source.clone(),
