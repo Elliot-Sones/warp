@@ -992,21 +992,17 @@ impl UserWorkspaces {
     }
 
     /// [`Self::are_member_byo_keys_allowed`] with no scope to give it: reads *some*
-    /// arbitrarily-chosen team's `team_byo` rather than the requesting window's own, which is
-    /// wrong for any user who belongs to more than one team. Still correct for a user who
-    /// belongs to no team at all -- see [`Self::team_byo_for_scope`]'s `None` arm, which this
-    /// goes through so both getters agree on that case.
-    ///
-    /// `pub` only for its remaining callers outside this crate
-    /// (`warp_tui::api_keys_menu::TuiApiKeysMenuModel::start_grok_oauth`) and the ones in
-    /// `app::ai::llms` that resolve model-catalog info with no view or window in hand. Do not
-    /// add a call site: #15461 owns migrating the ones that can be scoped and removing this.
+    /// arbitrarily-chosen team's `team_byo` rather than the requesting window's own. Correct
+    /// only for a user who belongs to no team at all -- see [`Self::team_byo_for_scope`]'s
+    /// `None` arm, which this goes through so both getters agree on that case. For a user
+    /// with one or more teams the result is arbitrary and must not be used anywhere a real
+    /// scope can be resolved instead.
     pub fn are_member_byo_keys_allowed_for_arbitrary_team(&self) -> bool {
         self.are_member_byo_keys_allowed(&TeamContext { team_uid: None })
     }
 
     /// [`Self::are_member_byo_keys_allowed_for_arbitrary_team`] for member-configured custom
-    /// endpoints. Same remaining callers, same disposition: `app::ai::llms` only.
+    /// endpoints.
     pub fn are_member_byo_endpoints_allowed_for_arbitrary_team(&self) -> bool {
         self.are_member_byo_endpoints_allowed(&TeamContext { team_uid: None })
     }
@@ -1024,11 +1020,27 @@ impl UserWorkspaces {
             Some(_) => self
                 .team_from_scope(scope)
                 .and_then(|team| team.settings.team_byo.as_ref()),
-            None if self.has_teams() => None,
-            None => self
+            None if self.belongs_to_no_team() => self
                 .current_workspace()
                 .and_then(|workspace| workspace.settings.team_byo.as_ref()),
+            None => None,
         }
+    }
+
+    /// Whether the user belongs to no team, in any workspace they're on -- not just
+    /// `current_workspace()`.
+    ///
+    /// [`TeamScope`]'s contract permits `current_workspace().settings` as a substitute for a
+    /// scope with no team only when this holds. Checking only `current_workspace().teams`
+    /// (as [`Self::has_teams`] does) is too narrow for that: a user can have teams in a
+    /// workspace that is not the current one, and at startup `workspaces` can already be
+    /// populated from a cached or in-flight metadata response before `current_workspace_uid`
+    /// is set at all. Both leave `current_workspace().teams` empty while the user
+    /// demonstrably has a team.
+    fn belongs_to_no_team(&self) -> bool {
+        self.workspaces
+            .iter()
+            .all(|workspace| workspace.teams.is_empty())
     }
 
     pub fn aws_bedrock_host_settings(&self) -> Option<&super::workspace::LlmHostSettings> {

@@ -1921,6 +1921,81 @@ fn member_byo_policy_denies_a_multi_team_users_teamless_window() {
     })
 }
 
+/// `has_teams` only looks at `current_workspace()`; a multi-team user can still have a team
+/// in a workspace that isn't the current one, and the teamless scope must deny all the
+/// same -- checking only the current workspace's teams would treat this user as if they
+/// belonged to none at all.
+#[test]
+fn member_byo_policy_denies_a_teamless_scope_when_the_user_has_teams_in_another_workspace() {
+    let (_team_a, team_b) = two_teams_with_opposing_byo_policy();
+    let mut current_workspace = workspace_for_test(&team_b);
+    current_workspace.teams.clear();
+    // Permissive on purpose: if the guard fell through to this, both assertions below
+    // would flip.
+    current_workspace.settings.team_byo = Some(TeamByoSettings {
+        first_party_enabled: true,
+        endpoints_enabled: true,
+        allow_user_keys: true,
+        allow_user_endpoints: true,
+        first_party_keys: vec![],
+        endpoints: vec![],
+    });
+    let mut other_workspace = workspace_for_test(&team_b);
+    other_workspace.uid = "workspace_uid999999999".to_string().into();
+
+    App::test((), |mut app| async move {
+        initialize_window_team_test_app(&mut app, vec![current_workspace, other_workspace]);
+
+        let (window_id, _view) = create_test_window(&mut app);
+        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, ctx| {
+            user_workspaces.register_window(window_id, None, ctx);
+        });
+
+        app.read(|ctx| {
+            let user_workspaces = UserWorkspaces::as_ref(ctx);
+            assert!(
+                !user_workspaces.has_teams(),
+                "the current workspace itself has no teams"
+            );
+            let scope = user_workspaces.team_context_for_window_for_test(window_id);
+            assert_eq!(scope.team_uid(), None);
+            assert!(
+                !user_workspaces.are_member_byo_keys_allowed(&scope),
+                "the user has a team in another workspace, so the teamless scope must not \
+                 inherit the current workspace's ambient policy"
+            );
+            assert!(!user_workspaces.are_member_byo_endpoints_allowed(&scope));
+        });
+    })
+}
+
+/// At startup `workspaces` can already be populated -- from a cached or in-flight metadata
+/// response -- before `current_workspace_uid` is set at all. `current_workspace()` is then
+/// `None`, which also makes `is_managed_byok_byoe_enabled` (itself workspace-billing-gated)
+/// report unmanaged regardless of this fix, so the getters can't observe the guard here --
+/// this exercises the guard itself, which is where the fix belongs.
+#[test]
+fn belongs_to_no_team_is_false_before_the_current_workspace_is_set() {
+    let (_team_a, team_b) = two_teams_with_opposing_byo_policy();
+    let workspace = workspace_for_test(&team_b);
+
+    App::test((), |mut app| async move {
+        initialize_window_team_test_app(&mut app, vec![workspace]);
+        UserWorkspaces::handle(&app).update(&mut app, |user_workspaces, _ctx| {
+            *user_workspaces.current_workspace_uid = None;
+        });
+
+        app.read(|ctx| {
+            let user_workspaces = UserWorkspaces::as_ref(ctx);
+            assert!(user_workspaces.current_workspace().is_none());
+            assert!(
+                !user_workspaces.belongs_to_no_team(),
+                "workspaces already show a team even though no current workspace is set yet"
+            );
+        });
+    })
+}
+
 /// `team_byo` is only administered by plans that manage credentials centrally, so without
 /// that entitlement the team's policy is inert and the plan's own BYO entitlement decides.
 #[test]
